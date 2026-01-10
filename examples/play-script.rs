@@ -145,7 +145,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut sequence,
             &beat_time,
             reset_playback_pos,
-            || script_files_changed.load(Ordering::Relaxed) || stop_running.load(Ordering::Relaxed),
+            || {
+                // report and clear runtime errors from script callbacks
+                for err in lua_callback_errors() {
+                    log::warn!("Script callback failed to evaluate:\n{err}");
+                }
+                clear_lua_callback_errors();
+                // break when files changed or we got requested to stop
+                script_files_changed.load(Ordering::Relaxed) || stop_running.load(Ordering::Relaxed)
+            },
         );
 
         // memorize previous sequence for swapping

@@ -1,4 +1,9 @@
-use std::{cell::RefCell, collections::HashMap, fmt::Debug, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fmt::{Debug, Display},
+    rc::Rc,
+};
 
 use mlua::prelude::*;
 
@@ -9,8 +14,44 @@ use crate::{BeatTimeBase, Event, Parameter, ParameterSet, RhythmEvent};
 
 // -------------------------------------------------------------------------------------------------
 
+/// Wraps a Lua runtime error and info about where it happens.
+#[derive(Debug, Clone)]
+pub struct CallbackError {
+    /// Source file or `[string "XYZ"]` where the error happened.
+    pub source: Option<String>,
+    /// Line in the source where the failing function is defined, or None when unknown.
+    pub source_line: Option<usize>,
+    /// Name of the function which was called when the error happened.
+    pub function: String,
+    /// The actual error.
+    pub error: LuaError,
+}
+
+/// Format Callback error to a Lua compiler alike error string.
+impl Display for CallbackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let err = self.error.to_string();
+        let (prefix, message) = match err.strip_prefix("runtime error: ") {
+            Some(message) => ("runtime error: ", message),
+            None => ("", err.as_str()),
+        };
+        let source = self.source.as_deref().unwrap_or("unknown src");
+        // Lua runtime errors already start with the exact location: don't add it twice
+        let has_location = message
+            .strip_prefix(source)
+            .is_some_and(|rest| rest.starts_with(':'));
+        if has_location {
+            write!(f, "{prefix}{message}")
+        } else if let Some(line) = self.source_line {
+            write!(f, "{prefix}{source}:{line}: {message}")
+        } else {
+            write!(f, "{prefix}{source}: {message}")
+        }
+    }
+}
+
 lazy_static! {
-    static ref LUA_CALLBACK_ERRORS: RwLock<Vec<LuaError>> = Vec::new().into();
+    static ref LUA_CALLBACK_ERRORS: RwLock<Vec<CallbackError>> = Vec::new().into();
 }
 
 /// Returns some error if there are any Lua callback errors, with the !first! error that happened.
@@ -18,7 +59,7 @@ lazy_static! {
 ///
 /// ### Panics
 /// Panics if accessing the global lua callback error vector fails.
-pub fn has_lua_callback_errors() -> Option<LuaError> {
+pub fn has_lua_callback_errors() -> Option<CallbackError> {
     LUA_CALLBACK_ERRORS
         .read()
         .expect("Failed to lock Lua callback error vector")
@@ -31,7 +72,7 @@ pub fn has_lua_callback_errors() -> Option<LuaError> {
 ///
 /// ### Panics
 /// Panics if accessing the global lua callback error vector failed.
-pub fn lua_callback_errors() -> Vec<LuaError> {
+pub fn lua_callback_errors() -> Vec<CallbackError> {
     LUA_CALLBACK_ERRORS
         .read()
         .expect("Failed to lock Lua callback error vector")
@@ -53,12 +94,21 @@ pub fn clear_lua_callback_errors() {
 ///
 /// ### Panics
 /// Panics if accessing the global lua callback error vector failed.
-pub fn add_lua_callback_error(name: &str, err: &LuaError) {
-    log::warn!("Lua callback '{}' failed to evaluate:\n{}", name, err);
+pub fn add_lua_callback_error(
+    source: Option<String>,
+    source_line: Option<usize>,
+    function: String,
+    error: LuaError,
+) {
     LUA_CALLBACK_ERRORS
         .write()
         .expect("Failed to lock Lua callback error vector")
-        .push(err.clone());
+        .push(CallbackError {
+            source,
+            source_line,
+            function,
+            error,
+        });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -161,6 +211,16 @@ impl LuaCallback {
         } else {
             None
         }
+    }
+
+    /// Name of the source file for errors.
+    pub fn source(&self) -> Option<String> {
+        self.function.info().short_src
+    }
+
+    /// Line number in source where the function is defined for errors.
+    pub fn source_line(&self) -> Option<usize> {
+        self.function.info().line_defined.map(usize::from)
     }
 
     /// Name of the inner function for errors. Usually will be an anonymous function.
@@ -340,10 +400,10 @@ impl LuaCallback {
         }
     }
 
-    /// Report a Lua callback errors. The error will be logged and usually cleared after
-    /// the next callback call.
+    /// Report a Lua callback error. The error is stored until clients clear it via
+    /// [`clear_lua_callback_errors`] and can be fetched via [`lua_callback_errors`].
     pub fn handle_error(&self, err: &LuaError) {
-        add_lua_callback_error(&self.name(), err)
+        add_lua_callback_error(self.source(), self.source_line(), self.name(), err.clone())
     }
 
     /// Reset the callback function or iterator to its initial state.
@@ -571,6 +631,48 @@ mod test {
         )?;
         timeout_hook.reset();
         Ok((lua, timeout_hook))
+    }
+
+    #[test]
+    fn callback_error_display() -> LuaResult<()> {
+        let (lua, _) = new_test_engine(120.0, 4, 44100)?;
+        let function = lua
+            .load("return function()\n  local y\n  return y.foo\nend")
+            .set_name("test")
+            .eval::<LuaFunction>()?;
+        let mut callback = LuaCallback::new(&lua, function)?;
+        let runtime_error = callback.call().expect_err("callback should fail");
+        let display = |source_line, error| {
+            CallbackError {
+                source: callback.source(),
+                source_line,
+                function: callback.name(),
+                error,
+            }
+            .to_string()
+        };
+
+        // location from Lua runtime errors is not duplicated
+        let message = display(callback.source_line(), runtime_error);
+        let first_line = message.lines().next().unwrap_or_default();
+        assert!(
+            first_line.starts_with("runtime error: [string \"test\"]:3: "),
+            "{first_line}"
+        );
+        assert_eq!(first_line.matches("[string").count(), 1, "{first_line}");
+
+        // location is added to errors without one
+        assert_eq!(
+            display(callback.source_line(), LuaError::runtime("invalid note")),
+            "runtime error: [string \"test\"]:1: invalid note"
+        );
+
+        // unknown lines are left out
+        assert_eq!(
+            display(None, LuaError::runtime("invalid cycle")),
+            "runtime error: [string \"test\"]: invalid cycle"
+        );
+        Ok(())
     }
 
     #[test]
