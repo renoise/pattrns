@@ -13,7 +13,7 @@ use crate::{
     event::{Event, InstrumentId},
     gate::threshold::ThresholdGate,
     rhythm::{fixed::FixedRhythm, Rhythm},
-    time::BeatTimeBase,
+    time::{quantize_sample_time, BeatTimeBase},
     EventTransform, ExactSampleTime, Gate, Parameter, ParameterSet, Pattern, PatternEvent,
     RhythmEvent, SampleTime,
 };
@@ -158,7 +158,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
         Self { instrument, ..self }
     }
 
-    /// Return a new pattern instance with the given input parameter map.  
+    /// Return a new pattern instance with the given input parameter map.
     #[must_use]
     pub fn with_parameters(self, parameters: ParameterSet) -> Self {
         let mut new = self;
@@ -169,13 +169,13 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
         new
     }
 
-    /// Return a new pattern instance which trigger events with the given [`Rhythm`].  
+    /// Return a new pattern instance which trigger events with the given [`Rhythm`].
     #[must_use]
     pub fn with_rhythm<T: Rhythm + Sized + 'static>(self, rhythm: T) -> Self {
         self.with_rhythm_dyn(Box::new(rhythm))
     }
 
-    /// Return a new pattern instance which triggers events with the given dyn [`Rhythm`].  
+    /// Return a new pattern instance which triggers events with the given dyn [`Rhythm`].
     #[must_use]
     pub fn with_rhythm_dyn(self, rhythm: Box<dyn Rhythm>) -> Self {
         let time_base = self.time_base;
@@ -199,13 +199,13 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
         new
     }
 
-    /// Return a new pattern instance which uses the given [`Gate`] instead of the default gate.  
+    /// Return a new pattern instance which uses the given [`Gate`] instead of the default gate.
     #[must_use]
     pub fn with_gate<T: Gate + Sized + 'static>(self, gate: T) -> Self {
         self.with_gate_dyn(Box::new(gate))
     }
 
-    /// Return a new pattern instance which uses the given dyn [`Gate`] instead of the default gate.  
+    /// Return a new pattern instance which uses the given dyn [`Gate`] instead of the default gate.
     #[must_use]
     pub fn with_gate_dyn(self, gate: Box<dyn Gate>) -> Self {
         let time_base = self.time_base;
@@ -250,21 +250,30 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
         self.step.to_samples(&self.time_base) * self.rhythm_event.step_time
     }
 
+    /// Return sample time of the given fraction within the current emitter event.
+    #[inline]
+    fn event_iter_item_time(&self, fraction: f64) -> SampleTime {
+        let step_time = self.current_steps_sample_duration();
+        let event_iter_time = self.sample_offset as f64 + self.emitter_next_sample_time;
+        // NB: all due checks must use the same rounding as the event times here
+        quantize_sample_time(event_iter_time + (step_time * fraction))
+    }
+
     /// Return start sample time of the given emitter event start time.
     #[inline]
     fn event_iter_item_start_time(&self, start: &Fraction) -> SampleTime {
-        let step_time = self.current_steps_sample_duration();
-        let event_iter_time = self.sample_offset as f64 + self.emitter_next_sample_time;
-        let start = start.to_f64().unwrap_or(0.0);
-        (event_iter_time + (step_time * start)) as SampleTime
+        self.event_iter_item_time(start.to_f64().unwrap_or(0.0))
     }
 
-    /// Return duration in sample time of the given emitter event length.
+    /// Return duration in sample time of the given emitter event start and length.
     #[inline]
-    fn event_iter_item_duration(&self, length: &Fraction) -> SampleTime {
-        let step_time = self.current_steps_sample_duration();
+    fn event_iter_item_duration(&self, start: &Fraction, length: &Fraction) -> SampleTime {
+        let start = start.to_f64().unwrap_or(0.0);
         let length = length.to_f64().unwrap_or(1.0);
-        (step_time * length) as SampleTime
+        // Note: Derive duration from quantized start and end times, so that
+        // event durations always line up with the quantized event times.
+        self.event_iter_item_time(start + length)
+            .saturating_sub(self.event_iter_item_time(start))
     }
 
     /// Set a default instrument, if set, and apply event transform functions.
@@ -301,7 +310,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
             return None;
         }
         // quickly check if the next event is due before the given target time
-        let next_sample_time = self.sample_offset + self.emitter_next_sample_time as SampleTime;
+        let next_sample_time = self.event_iter_item_start_time(&Fraction::ZERO);
         if next_sample_time >= sample_time {
             // next event is not yet due
             return None;
@@ -338,7 +347,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
                 return None;
             }
             let event = Some(event_item.event);
-            let duration = self.event_iter_item_duration(&event_item.length);
+            let duration = self.event_iter_item_duration(&event_item.start, &event_item.length);
             // advance to the next pulse in the next iteration when all events got consumed
             if self.events.is_empty() {
                 self.emitter_next_sample_time += self.current_steps_sample_duration();
@@ -354,7 +363,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> GenericPatter
             let time = self.event_iter_item_start_time(&Fraction::ZERO);
             debug_assert!(time < sample_time, "Event should be due here");
             let event = None;
-            let duration = self.event_iter_item_duration(&Fraction::ONE);
+            let duration = self.event_iter_item_duration(&Fraction::ZERO, &Fraction::ONE);
             // advance to the next pulse in the next iteration
             self.emitter_next_sample_time += self.current_steps_sample_duration();
             // return event as rhythm iter item
@@ -473,7 +482,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> Pattern
             // quickly check if the next event is due before the given target time
             let next_sample_time =
                 self.sample_offset as ExactSampleTime + self.emitter_next_sample_time;
-            if (next_sample_time as SampleTime) >= sample_time {
+            if quantize_sample_time(next_sample_time) >= sample_time {
                 // next event is not yet due: we're done
                 return;
             }
@@ -481,7 +490,7 @@ impl<Step: GenericPatternTimeStep, Offset: GenericPatternTimeStep> Pattern
             if let Some((pulse, emit_event)) = self.run_rhythm() {
                 // test if the event crosses the target time
                 let step_duration = self.current_steps_sample_duration();
-                if ((next_sample_time + step_duration) as SampleTime) < sample_time {
+                if quantize_sample_time(next_sample_time + step_duration) < sample_time {
                     // skip all events from the gated pulse
                     self.emitter.advance(pulse, emit_event);
                     self.emitter_next_sample_time += step_duration;
