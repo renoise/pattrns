@@ -1,6 +1,9 @@
 //! Arrange `Phrase`s into a playback sequence.
 
-use crate::{phrase::PatternIndex, BeatTimeBase, Pattern, PatternEvent, Phrase, SampleTime};
+use crate::{
+    phrase::PatternIndex, time::quantize_sample_time, BeatTimeBase, Pattern, PatternEvent, Phrase,
+    SampleTime,
+};
 
 // -------------------------------------------------------------------------------------------------
 
@@ -160,7 +163,7 @@ impl Sequence {
 
     fn samples_until_next_phrase(&self, time: u64) -> (u64, u64) {
         let phrase_length_in_samples =
-            self.current_phrase().length().to_samples(&self.time_base) as SampleTime;
+            quantize_sample_time(self.current_phrase().length().to_samples(&self.time_base));
         let next_phrase_start = phrase_length_in_samples - self.sample_position_in_phrase;
         let samples_to_run = time - self.sample_position;
         (next_phrase_start, samples_to_run)

@@ -19,6 +19,19 @@ pub type ExactSampleTime = f64;
 
 // -------------------------------------------------------------------------------------------------
 
+/// Maximum floating point error, in samples, to ignore when rounding exact sample times.
+const SAMPLE_TIME_TOLERANCE: ExactSampleTime = 1e-3;
+
+/// Round the given exact sample time up to the next full sample, like hosts usually do.
+///
+/// Overshoots up to [`SAMPLE_TIME_TOLERANCE`] are treated as accumulated floating point errors
+/// and don't move the time to the next sample. Negative times are clamped to 0.
+#[inline]
+pub(crate) fn quantize_sample_time(time: ExactSampleTime) -> SampleTime {
+    (time - SAMPLE_TIME_TOLERANCE).ceil() as SampleTime
+}
+// -------------------------------------------------------------------------------------------------
+
 /// Convert sample times to strings in [`SampleTimeBase`] impls.
 pub trait SampleTimeDisplay: Debug {
     /// generate a string representation of the the given sample time
@@ -29,7 +42,7 @@ pub trait SampleTimeDisplay: Debug {
 
 /// Root time trait, providing sample <-> second rate conversion only.
 pub trait SampleTimeBase: Debug {
-    /// Sample rate for the time base.  
+    /// Sample rate for the time base.
     fn samples_per_second(&self) -> u32;
 
     /// Convert given sample amount in seconds, using this time bases' samples per second rate.
