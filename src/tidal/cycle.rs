@@ -136,7 +136,24 @@ impl Cycle {
         let mut events = Self::output(&self.root, &mut self.state, cycle, self.event_limit, false)?;
         self.state.iteration += 1;
         events.transform_spans(&Span::default());
-        Ok(events.export())
+        let channels = events.as_flat_channels();
+
+        #[cfg(test)]
+        {
+            events.print(0);
+            println!("\nOUTPUT");
+            let channel_count = channels.len();
+            for (ci, channel) in channels.iter().enumerate() {
+                if channel_count > 1 {
+                    println!(" /{}", ci);
+                }
+                for (i, event) in channel.iter().enumerate() {
+                    println!("  │{:02}│ {}", i, event);
+                }
+            }
+        }
+
+        Ok(channels)
     }
 
     /// Move cycle iteration without generating any events.
@@ -1062,24 +1079,39 @@ impl Events {
         }
     }
 
+    fn as_flat_channels(&self) -> Vec<Vec<Event>> {
+        let mut channels = vec![vec![]];
+        self.flatten(&mut channels, 0);
+        channels.retain(|c| !c.is_empty());
+        Self::merge(&mut channels);
+        channels
+    }
+
     /// Recursively collapses Multi and Poly Events into vectors of Single Events
-    fn flatten(&self, channels: &mut Vec<Vec<Event>>, channel: &mut usize) {
-        if channels.len() <= *channel {
-            channels.push(vec![])
-        }
+    fn flatten(&self, channels: &mut Vec<Vec<Event>>, channel: usize) -> usize {
         match self {
-            Events::Single(s) => channels[*channel].push(s.clone()),
-            Events::Multi(m) => {
-                for e in &m.events {
-                    e.flatten(channels, channel);
-                }
+            Events::Single(s) => {
+                channels[channel].push(s.clone());
+                0
             }
-            Events::Poly(p) => {
-                for e in &p.channels {
-                    e.flatten(channels, channel);
-                    *channel += 1
-                }
-            }
+            Events::Multi(m) => m
+                .events
+                .iter()
+                .map(|e| e.flatten(channels, channel))
+                .max()
+                .unwrap_or_default(),
+            Events::Poly(p) => p
+                .channels
+                .iter()
+                .enumerate()
+                .fold(0, |a, (i, e)| {
+                    let target = channel + a + i;
+                    if channels.len() == target {
+                        channels.push(vec![])
+                    }
+                    a + e.flatten(channels, target)
+                })
+                .saturating_add(p.channels.len().saturating_sub(1)),
         }
     }
 
@@ -1101,61 +1133,11 @@ impl Events {
         }
     }
 
-    // filter out consecutive rests
-    // so any remaining rest can be converted to a note-off later
-    // rests at the beginning of a pattern also get dropped
-    fn merge_rests(events: &mut Vec<Event>) {
-        if events.iter().any(|e| e.value == Value::Rest) {
-            let mut result: Vec<Event> = Vec::with_capacity(events.len());
-            for e in events.iter() {
-                match e.value {
-                    Value::Rest => {
-                        if let Some(last) = result.last_mut() {
-                            match last.value {
-                                Value::Rest => last.extend(e),
-                                _ => result.push(e.clone()),
-                            }
-                        }
-                    }
-                    _ => result.push(e.clone()),
-                }
-            }
-            *events = result
-        }
-    }
-
     /// Removes Holds by extending preceding events and filters out Rests
     fn merge(channels: &mut [Vec<Event>]) {
         for events in &mut *channels {
             Self::merge_holds(events);
         }
-        for events in channels {
-            Self::merge_rests(events);
-        }
-    }
-
-    fn export(&self) -> Vec<Vec<Event>> {
-        let mut channels = vec![];
-        self.flatten(&mut channels, &mut 0);
-        Self::merge(&mut channels);
-        channels.retain(|c| !c.is_empty());
-
-        #[cfg(test)]
-        {
-            self.print(0);
-            println!("\nOUTPUT");
-            let channel_count = channels.len();
-            for (ci, channel) in channels.iter().enumerate() {
-                if channel_count > 1 {
-                    println!(" /{}", ci);
-                }
-                for (i, event) in channel.iter().enumerate() {
-                    println!("  │{:02}│ {}", i, event);
-                }
-            }
-        }
-
-        channels
     }
 
     #[cfg(test)]
@@ -1806,10 +1788,7 @@ impl Cycle {
     ) -> Result<(Vec<Vec<Event>>, Span), String> {
         let mut events = Self::output(step, state, cycle, limit, true)?;
         events.transform_spans(&events.get_span());
-        let mut channels = vec![];
-        events.flatten(&mut channels, &mut 0);
-        Events::merge(&mut channels);
-        Ok((channels, events.get_span()))
+        Ok((events.as_flat_channels(), events.get_span()))
     }
 
     // generate events from Target expressions
@@ -1892,7 +1871,7 @@ impl Cycle {
             _ => {
                 // generate and flatten the events for the right side of the expression
                 let events = Self::output(right, state, cycle, limit, overlap)?;
-                let channels = events.export();
+                let channels = events.as_flat_channels();
 
                 // extract a float to use as mult from each event and output the step with it
                 let mut channel_events: Vec<Events> = Vec::with_capacity(channels.len());
@@ -2349,10 +2328,12 @@ mod test {
                     Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_note(11, 4),
                 ]],
                 vec![vec![
-                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_note(0, 4)
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_note(0, 4),
                 ]],
                 vec![vec![
-                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_note(11, 4)
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_note(11, 4),
                 ]],
                 vec![vec![
                     Event::at(Fraction::from(0), Fraction::new(1, 2)).with_note(9, 0),
@@ -2440,7 +2421,9 @@ mod test {
             [[
                 Event::at(Fraction::from(0), Fraction::new(1, 12)).with_int(1),
                 Event::at(Fraction::new(1, 12), Fraction::new(1, 6)).with_name("middle"),
-                Event::at(Fraction::new(1, 4), Fraction::new(3, 4)),
+                Event::at(Fraction::new(1, 4), Fraction::new(1, 4)),
+                Event::at(Fraction::new(2, 4), Fraction::new(1, 4)),
+                Event::at(Fraction::new(3, 4), Fraction::new(1, 4)),
             ]]
         );
 
@@ -2529,11 +2512,14 @@ mod test {
                 ],
                 vec![
                     Event::at(Fraction::from(0), Fraction::new(1, 11)).with_name("outside"),
-                    Event::at(Fraction::new(1, 11), Fraction::new(2, 11)),
+                    Event::at(Fraction::new(1, 11), Fraction::new(1, 11)),
+                    Event::at(Fraction::new(2, 11), Fraction::new(1, 11)),
                     Event::at(Fraction::new(3, 11), Fraction::new(1, 11)).with_name("outside"),
-                    Event::at(Fraction::new(4, 11), Fraction::new(2, 11)),
+                    Event::at(Fraction::new(4, 11), Fraction::new(1, 11)),
+                    Event::at(Fraction::new(5, 11), Fraction::new(1, 11)),
                     Event::at(Fraction::new(6, 11), Fraction::new(1, 11)).with_name("outside"),
-                    Event::at(Fraction::new(7, 11), Fraction::new(2, 11)),
+                    Event::at(Fraction::new(7, 11), Fraction::new(1, 11)),
+                    Event::at(Fraction::new(8, 11), Fraction::new(1, 11)),
                     Event::at(Fraction::new(9, 11), Fraction::new(1, 11)).with_name("outside"),
                     Event::at(Fraction::new(10, 11), Fraction::new(1, 11)),
                 ],
@@ -2553,7 +2539,8 @@ mod test {
                     Event::at(Fraction::new(5, 10), Fraction::new(1, 10))
                         .with_int(2)
                         .with_target(Target::from_name("a".into())),
-                    Event::at(Fraction::new(3, 5), Fraction::new(2, 5)),
+                    Event::at(Fraction::new(3, 5), Fraction::new(1, 5)),
+                    Event::at(Fraction::new(4, 5), Fraction::new(1, 5)),
                 ]],
                 vec![vec![
                     Event::at(Fraction::from(0), Fraction::new(1, 10)).with_int(10),
@@ -2565,7 +2552,8 @@ mod test {
                     Event::at(Fraction::new(5, 10), Fraction::new(1, 10))
                         .with_int(20)
                         .with_target(Target::from_name("a".into())),
-                    Event::at(Fraction::new(3, 5), Fraction::new(2, 5)),
+                    Event::at(Fraction::new(3, 5), Fraction::new(1, 5)),
+                    Event::at(Fraction::new(4, 5), Fraction::new(1, 5)),
                 ]],
             ],
         )?;
@@ -2850,8 +2838,11 @@ mod test {
         assert_eq!(
             Cycle::from("c(3,8,9)")?.generate()?,
             [[
+                Event::at(Fraction::new(0, 8), Fraction::new(1, 8)),
+                Event::at(Fraction::new(1, 8), Fraction::new(1, 8)),
                 Event::at(Fraction::new(2, 8), Fraction::new(1, 8)).with_note(0, 4),
-                Event::at(Fraction::new(3, 8), Fraction::new(1, 4)),
+                Event::at(Fraction::new(3, 8), Fraction::new(1, 8)),
+                Event::at(Fraction::new(4, 8), Fraction::new(1, 8)),
                 Event::at(Fraction::new(5, 8), Fraction::new(1, 8)).with_note(0, 4),
                 Event::at(Fraction::new(6, 8), Fraction::new(1, 8)),
                 Event::at(Fraction::new(7, 8), Fraction::new(1, 8)).with_note(0, 4),
@@ -3025,9 +3016,189 @@ mod test {
                     Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("bd")
                 ],
                 vec![Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("cp")],
-                vec![Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("hh")]
+                vec![
+                    Event::at(Fraction::new(0, 2), Fraction::new(1, 2)),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("hh")
+                ]
             ]
         );
+        assert!(Cycle::from("<[0, 1], 2>")?.generate().is_ok());
+        assert!(Cycle::from("[[0, 1], 2]")?.generate().is_ok());
+        assert!(
+            Cycle::from("[[0, 1], 2, [[3, 4], 5, 6, [7, 8]]], 9")?
+                .generate()
+                .is_ok()
+        );
+        assert_eq!(
+            Cycle::from("[0, 1] ~")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+                ],
+                vec![Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),]
+            ]
+        );
+        assert_eq!(
+            Cycle::from("[0, 1]*2, 3")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(0)
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(1)
+                ],
+                vec![Event::at(Fraction::from(0), Fraction::new(1, 1)).with_int(3)]
+            ]
+        );
+        assert_eq!(
+            Cycle::from("[x, y, z] [~, ~, ~]")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_name("x"),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_name("y"),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_name("z"),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+                ]
+            ]
+        );
+        assert_eq!(
+            Cycle::from("[0, 1, 2]*2, [3:[~, 4]]*2, [5, 6*2] 5")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(0)
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(1)
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(2),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(2)
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(3),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(3),
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2))
+                        .with_int(3)
+                        .with_target(Target::Index(4)),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+                        .with_int(3)
+                        .with_target(Target::Index(4)),
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(5),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(5)
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(6),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(6),
+                ],
+            ]
+        );
+        assert_eq!(
+            Cycle::from("[0, ~, ~, 3] [0, 1, ~, ~] [0, 1, 2] [0, 1, 2, 3]")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(0),
+                    Event::at(Fraction::new(2, 4), Fraction::new(1, 4)).with_int(0),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(0),
+                ],
+                vec![
+                    Event::at(Fraction::new(0, 4), Fraction::new(1, 4)),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(1),
+                    Event::at(Fraction::new(2, 4), Fraction::new(1, 4)).with_int(1),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(1),
+                ],
+                vec![
+                    Event::at(Fraction::new(0, 4), Fraction::new(1, 4)),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)),
+                    Event::at(Fraction::new(2, 4), Fraction::new(1, 4)).with_int(2),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(2),
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(3),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(3),
+                ],
+            ]
+        );
+        assert_eq!(
+            Cycle::from("x*[~,0,1,2]")?.generate()?,
+            [
+                vec![Event::at(Fraction::from(0), Fraction::new(1, 1)).with_name("x"),],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 2)).with_name("x"),
+                    Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("x"),
+                ],
+            ]
+        );
+        assert_eq!(
+            Cycle::from("[0, 1] [[0 0 0 0, 1], 2] ~ [0, 1 1, 2:[~, 3]]")?.generate()?,
+            [
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
+                    Event::at(Fraction::new(4, 16), Fraction::new(1, 16)).with_int(0),
+                    Event::at(Fraction::new(5, 16), Fraction::new(1, 16)).with_int(0),
+                    Event::at(Fraction::new(6, 16), Fraction::new(1, 16)).with_int(0),
+                    Event::at(Fraction::new(7, 16), Fraction::new(1, 16)).with_int(0),
+                    Event::at(Fraction::new(2, 4), Fraction::new(1, 4)),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(0),
+                ],
+                vec![
+                    Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(1),
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(1),
+                    Event::at(Fraction::new(6, 8), Fraction::new(1, 8)).with_int(1),
+                    Event::at(Fraction::new(7, 8), Fraction::new(1, 8)).with_int(1),
+                ],
+                vec![
+                    Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(2),
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(2),
+                ],
+                vec![
+                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
+                        .with_int(2)
+                        .with_target(Target::Index(3))
+                ],
+            ]
+        );
+        assert_cycles(
+            "[<~ 0>, 1] [<~ 0>, 1]",
+            vec![
+                vec![
+                    vec![
+                        Event::at(Fraction::from(0), Fraction::new(1, 2)),
+                        Event::at(Fraction::new(1, 2), Fraction::new(1, 2)),
+                    ],
+                    vec![
+                        Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),
+                        Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(1),
+                    ],
+                ],
+                vec![
+                    vec![
+                        Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
+                        Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(0),
+                    ],
+                    vec![
+                        Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),
+                        Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_int(1),
+                    ],
+                ],
+            ],
+        )?;
         Ok(())
     }
 
