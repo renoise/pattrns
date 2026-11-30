@@ -1,6 +1,6 @@
 # Changelog
 
-## unreleased
+## 0.9.4 - RNS 3.5.5 2026/11/30
 
 - fixed: crash when evaluating cycles with nested stacks, e.g. `<[a, b], c>` (#118)
 - fixed: inconsistent channel (note column) assignment of stacks in cycles
