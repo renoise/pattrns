@@ -96,7 +96,7 @@ impl Cycle {
     pub fn with_source(self, source: &str) -> Self {
         debug_assert!(
             self.state.iteration == 0,
-            "Should not reconfigure seed of running cycle"
+            "Should not reconfigure source of running cycle"
         );
         Self {
             source: Some(source.to_string()),
@@ -119,7 +119,7 @@ impl Cycle {
     }
 
     /// When the cycle got created from a script source,
-    /// return source string indentifier (maybe a path), else None.
+    /// return source string identifier (maybe a path), else None.
     pub fn source(&self) -> &Option<String> {
         &self.source
     }
@@ -1133,7 +1133,7 @@ impl Events {
         }
     }
 
-    /// Removes Holds by extending preceding events and filters out Rests
+    /// Removes Holds in all channels by extending preceding events
     fn merge(channels: &mut [Vec<Event>]) {
         for events in &mut *channels {
             Self::merge_holds(events);
@@ -1988,7 +1988,8 @@ impl Cycle {
                 out.mutate_events(&mut |event: &mut Event| {
                     if let Some(chance) = d.chance.to_chance() {
                         if chance < state.rng.random_range(0.0..1.0) {
-                            event.value = Value::Rest
+                            event.value = Value::Rest;
+                            event.string = Rc::from("~");
                         }
                     }
                 });
@@ -3024,11 +3025,9 @@ mod test {
         );
         assert!(Cycle::from("<[0, 1], 2>")?.generate().is_ok());
         assert!(Cycle::from("[[0, 1], 2]")?.generate().is_ok());
-        assert!(
-            Cycle::from("[[0, 1], 2, [[3, 4], 5, 6, [7, 8]]], 9")?
-                .generate()
-                .is_ok()
-        );
+        assert!(Cycle::from("[[0, 1], 2, [[3, 4], 5, 6, [7, 8]]], 9")?
+            .generate()
+            .is_ok());
         assert_eq!(
             Cycle::from("[0, 1] ~")?.generate()?,
             [
@@ -3167,11 +3166,9 @@ mod test {
                     Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(2),
                     Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(2),
                 ],
-                vec![
-                    Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
-                        .with_int(2)
-                        .with_target(Target::Index(3))
-                ],
+                vec![Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
+                    .with_int(2)
+                    .with_target(Target::Index(3))],
             ]
         );
         assert_cycles(
@@ -3339,10 +3336,7 @@ mod test {
             "[1 2 3 4]:[v0.2 v0.3 v0.4 p.8]",
         )?;
 
-        assert_cycle_equality(
-            "[1 2 3 4]:g=[0.1 10.]",
-            "[1 2 3 4]:[g0.1 g10.]",
-        )?;
+        assert_cycle_equality("[1 2 3 4]:g=[0.1 10.]", "[1 2 3 4]:[g0.1 g10.]")?;
 
         Ok(())
     }
