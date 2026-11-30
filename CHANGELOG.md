@@ -1,5 +1,17 @@
 # Changelog
 
+## unreleased
+
+- fixed: crash when evaluating cycles with nested stacks, e.g. `<[a, b], c>` (#118)
+- fixed: inconsistent channel (note column) assignment of stacks in cycles
+- fixed: missing note-offs for rests at the beginning of a cycle
+- fixed: allow multi digit float numbers in cycles, e.g. `a*16.5`
+- fixed: playground failed to share scripts with unicode characters
+- changed: all rests in cycles are now passed to `map` functions (usually as `"~"`) and count as steps, including leading, consecutive and degraded ones
+- changed: runtime errors in scripts now include the script name and, if known, a line number
+- changed: Rust API: `has_lua_callback_errors` and `lua_callback_errors` now return `CallbackError`s. Callback errors are no longer logged by the library
+- added: Rust API: export `BeatTimePattern` and `SecondTimePattern` in `pattrns::patterns`
+
 ## 0.9.3 - RNS 3.5.4 - 2025/11/18
 
 - fixed: incorrect poly channel flattening in cycles (#92)
