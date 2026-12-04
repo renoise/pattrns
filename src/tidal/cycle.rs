@@ -2,7 +2,7 @@ use rand::{Rng, SeedableRng, rng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 use std::fmt::Debug;
 use std::fmt::Display;
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, ops::Sub, rc::Rc};
 
 type Fraction = num_rational::Rational32;
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
@@ -389,6 +389,13 @@ impl Span {
         }
     }
 
+    fn reverse(&mut self, outer: &Span) {
+        let len = self.length();
+        let start = self.start - outer.start;
+        self.end = outer.end.sub(start);
+        self.start = self.end.sub(len);
+    }
+
     fn whole_range(&self) -> std::ops::Range<u32> {
         let start = self.start.floor().to_u32().unwrap_or_default();
         let end = self.end.ceil().to_u32().unwrap_or_default();
@@ -728,6 +735,31 @@ impl Events {
             Self::merge_holds(events);
         }
     }
+
+    fn reverse(&mut self, outer: &Span) {
+        match self {
+            Events::Single(Event { span, .. }) => {
+                span.reverse(outer);
+            }
+            Events::Multi(MultiEvents { events, .. }) => {
+                for e in events.iter_mut() {
+                    e.reverse(outer);
+                }
+                events.reverse();
+            }
+            Events::Poly(PolyEvents { channels, .. }) => {
+                for e in channels.iter_mut() {
+                    e.reverse(outer);
+                }
+            }
+        }
+    }
+    fn reversed(mut self, span: Option<Span>) -> Self {
+        if let Some(span) = span {
+            self.reverse(&span)
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -948,7 +980,9 @@ impl Cycle {
                 // apply multiplier
                 let mult = Self::step_multiplier(op, &single.value);
                 let span = Self::scaled_span(cycle, mult.abs())?;
-                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?.normalized(&span))
+                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
+                    .normalized(&span)
+                    .reversed(mult.is_negative().then_some(Span::default())))
             }
             _ => {
                 // output mult events from the right-side step
@@ -967,6 +1001,7 @@ impl Cycle {
                                 let crop_window = &event.span.transformed(&span);
                                 Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
                                     .cropped(crop_window, true)
+                                    .reversed(mult.is_negative().then_some(*crop_window))
                                     .normalized(&span))
                             })
                             .collect::<Result<Vec<_>, String>>()?;
