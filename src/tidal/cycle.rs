@@ -6,10 +6,10 @@ use std::{
 #[cfg(test)]
 use std::fmt::Display;
 
-use pest::{iterators::Pair, Parser};
+use pest::{Parser, iterators::Pair};
 use pest_derive::Parser;
 
-use rand::{rng, Rng, SeedableRng};
+use rand::{Rng, SeedableRng, rng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 
 type Fraction = num_rational::Rational32;
@@ -212,7 +212,8 @@ impl Cycle {
         )?;
         self.state.iteration += 1;
         events.transform_spans(&Span::default());
-        let channels = events.into_flat_channels();
+        let mut channels = events.into_flat_channels();
+        Events::fill_rests(&mut channels);
 
         #[cfg(test)]
         {
@@ -294,6 +295,12 @@ impl Event {
     /// The step's optional targets.
     pub fn targets(&self) -> &[Target] {
         &self.targets
+    }
+
+    fn with_span(mut self, start: Fraction, end: Fraction) -> Self {
+        self.span = Span::new(start, end);
+        self.length = self.span.length();
+        self
     }
 }
 
@@ -1310,6 +1317,39 @@ impl Events {
             *events = result
         }
     }
+    // fills rests into gaps inside channels above the first
+    fn fill_rests(channels: &mut [Vec<Event>]) {
+        if channels.len() > 1 {
+            for channel in channels.iter_mut() {
+                if channel.is_empty() {
+                    channel.push(Event::default());
+                    continue;
+                }
+
+                let len = channel.len();
+                let old = std::mem::take(channel);
+                let new = Vec::with_capacity(len);
+
+                *channel = old.into_iter().fold(new, |mut cs, e| {
+                    if let Some(last) = cs.last() {
+                        if last.span.end != e.span.start {
+                            cs.push(Event::default().with_span(last.span.end, e.span.start))
+                        }
+                    } else if e.span.start != Fraction::ZERO {
+                        cs.push(Event::default().with_span(Fraction::ZERO, e.span.start))
+                    }
+                    cs.push(e);
+                    cs
+                });
+
+                if let Some(last) = channel.last() {
+                    if last.span.end != Fraction::ONE {
+                        channel.push(Event::default().with_span(last.span.end, Fraction::ONE))
+                    }
+                }
+            }
+        }
+    }
 
     /// Removes Holds in all channels by extending preceding events
     fn merge(channels: &mut [Vec<Event>]) {
@@ -1433,11 +1473,11 @@ impl CycleParser {
                                 Constant::parse_integer(value.as_str())?,
                             )),
                             Rule::variable => {
-                                return Self::variable_target(pair, name, TargetKind::Index)
+                                return Self::variable_target(pair, name, TargetKind::Index);
                             }
                             _ => {
                                 return Err("error in grammar, unexpected rule for target index"
-                                    .to_string())
+                                    .to_string());
                             }
                         },
                         _ => match value.as_rule() {
@@ -1450,11 +1490,11 @@ impl CycleParser {
                                     pair,
                                     name,
                                     TargetKind::Named(Rc::from(name)),
-                                )
+                                );
                             }
                             _ => {
                                 return Err("error in grammar, unexpected rule for target float"
-                                    .to_string())
+                                    .to_string());
                             }
                         },
                     }
