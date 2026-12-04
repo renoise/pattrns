@@ -1,10 +1,10 @@
-use rand::Rng;
-
-type Fraction = num_rational::Rational32;
+use std::rc::Rc;
 
 use super::*;
-
+use crate::tidal::{parse::Parse, step::Pitch};
 use pretty_assertions::assert_eq;
+use rand::Rng;
+type Fraction = num_rational::Rational32;
 
 fn assert_cycles(input: &str, outputs: Vec<Vec<Vec<Event>>>) -> Result<(), String> {
     let mut cycle = Cycle::from(input)?;
@@ -44,6 +44,77 @@ fn cycle_with_vars(input: &str, subcycles: Vec<(&str, &str)>) -> Result<Cycle, S
         cycle.set_var(name, subcycle);
     }
     Ok(cycle)
+}
+
+impl Event {
+    fn at(start: Fraction, length: Fraction) -> Self {
+        Self {
+            length,
+            span: Span {
+                start,
+                end: start + length,
+            },
+            string: Rc::from("~"),
+            value: Constant::Rest,
+            targets: vec![],
+        }
+    }
+
+    fn with_note(&self, note: u8, octave: u8) -> Self {
+        let pitch = Pitch { note, octave };
+        Self {
+            value: Constant::Pitch(pitch.clone()),
+            string: Rc::from(pitch.to_string()),
+            ..self.clone()
+        }
+    }
+
+    fn with_chord(&self, note: u8, octave: u8, mode: &str) -> Self {
+        let pitch = Pitch { note, octave };
+        Self {
+            value: Constant::Chord(pitch.clone(), Rc::from(mode)),
+            string: Rc::from(format!("{}'{}", pitch, mode)),
+            ..self.clone()
+        }
+    }
+
+    fn with_int(&self, i: i32) -> Self {
+        Self {
+            value: Constant::Integer(i),
+            string: Rc::from(i.to_string()),
+            ..self.clone()
+        }
+    }
+
+    fn with_name(&self, n: &'static str) -> Self {
+        Self {
+            value: Constant::Name(Rc::from(n)),
+            string: Rc::from(n.to_string()),
+            ..self.clone()
+        }
+    }
+
+    fn with_float(&self, f: f64) -> Self {
+        Self {
+            value: Constant::Float(f),
+            string: Rc::from(f.to_string()),
+            ..self.clone()
+        }
+    }
+
+    fn with_target(&self, target: Target) -> Self {
+        Self {
+            targets: vec![target],
+            ..self.clone()
+        }
+    }
+
+    fn with_targets(&self, targets: Vec<Target>) -> Self {
+        Self {
+            targets,
+            ..self.clone()
+        }
+    }
 }
 
 #[test]
@@ -169,18 +240,6 @@ fn variables() -> Result<(), String> {
 
     Ok(())
 }
-#[test]
-fn testy() -> Result<(), String> {
-    // let mut cycle = cycle_with_vars("$note", vec![])?;
-    let mut static_cycle = Cycle::from("<a b c d>")?;
-    for note in ["a", "b", "c", "d"] {
-        // cycle.set_var("note", SubCycle::from(note)?);
-
-        static_cycle.generate()?; // assert_eq!(cycle.generate(), );
-        // cycle.generate()?;
-    }
-    Ok(())
-}
 
 #[test]
 fn polymeter() -> Result<(), String> {
@@ -258,25 +317,25 @@ fn polymeter() -> Result<(), String> {
 #[test]
 fn constant_literals() -> Result<(), String> {
     assert_eq!(
-        Cycle::constant_from("c3")?,
+        Parse::constant_from("c3")?,
         Constant::Pitch(Pitch { note: 0, octave: 3 })
     );
     assert_eq!(
-        Cycle::constant_from("v0.5")?,
+        Parse::constant_from("v0.5")?,
         Constant::Target(Target::named_float("v", 0.5))
     );
-    assert_eq!(Cycle::constant_from("1.0")?, Constant::Float(1.0));
-    assert_eq!(Cycle::constant_from("3.75")?, Constant::Float(3.75));
-    assert_eq!(Cycle::constant_from("8")?, Constant::Integer(8));
-    assert_eq!(Cycle::constant_from("~")?, Constant::Rest);
-    assert_eq!(Cycle::constant_from("_")?, Constant::Hold);
-    assert_eq!(Cycle::constant_from("name")?, Constant::Name("name".into()));
+    assert_eq!(Parse::constant_from("1.0")?, Constant::Float(1.0));
+    assert_eq!(Parse::constant_from("3.75")?, Constant::Float(3.75));
+    assert_eq!(Parse::constant_from("8")?, Constant::Integer(8));
+    assert_eq!(Parse::constant_from("~")?, Constant::Rest);
+    assert_eq!(Parse::constant_from("_")?, Constant::Hold);
+    assert_eq!(Parse::constant_from("name")?, Constant::Name("name".into()));
 
-    assert!(Cycle::constant_from("$param").is_err());
-    assert!(Cycle::constant_from("[1 2 3]").is_err());
-    assert!(Cycle::constant_from("<1 2 3>").is_err());
-    assert!(Cycle::constant_from("{{a b c}}%2").is_err());
-    assert!(Cycle::constant_from("2 _ 3").is_err());
+    assert!(Parse::constant_from("$param").is_err());
+    assert!(Parse::constant_from("[1 2 3]").is_err());
+    assert!(Parse::constant_from("<1 2 3>").is_err());
+    assert!(Parse::constant_from("{{a b c}}%2").is_err());
+    assert!(Parse::constant_from("2 _ 3").is_err());
     Ok(())
 }
 
@@ -1098,17 +1157,17 @@ fn expression_chains() -> Result<(), String> {
     Ok(())
 }
 
-// #[test]
-// fn event_limit() -> Result<(), String> {
-//     assert!(Cycle::from("[[a b c d]*100]*100")?.generate().is_err());
-//     assert!(
-//         Cycle::from("[[a b c d]*100]*100")?
-//             .with_event_limit(0x10000)
-//             .generate()
-//             .is_ok()
-//     );
-//     Ok(())
-// }
+#[test]
+fn event_limit() -> Result<(), String> {
+    assert!(Cycle::from("[[a b c d]*100]*100")?.generate().is_err());
+    assert!(
+        Cycle::from("[[a b c d]*100]*100")?
+            .with_event_limit(0x10000)
+            .generate()
+            .is_ok()
+    );
+    Ok(())
+}
 
 #[test]
 fn stacks() -> Result<(), String> {
@@ -1438,23 +1497,5 @@ fn target_assign() -> Result<(), String> {
         ],
     )?;
 
-    Ok(())
-}
-
-#[test]
-fn reverse() -> Result<(), String> {
-    // assert_cycle_equality("[1 2 3 4]*-1", "[4 3 2 1]")?;
-    assert_cycle_advancing("[1 2 3 4]*<-2 1 2 -4>")?;
-    // assert_cycle_advancing("[1 2 3 4]*[-2 -1]")?;
-    // assert_cycle_equality("[1 2 3 4]*[1 -1]", "[1 2 4 3]")?;
-    // assert_cycle_equality("[1 2 3 4 5 6 7 8]*[-1 1 1 -1]", "[2 1 3 4 5 6 8 7]")?;
-    // assert_cycle_equality("[1 2 3 4 5 6 7 8]*[-2 1]", "[[8 7 6 5 4 3 2 1] [5 6 7 8]]")?;
-    // Cycle::from("[1 2 3 4]*-1")?.generate()?;
-    // Cycle::from("[1 2 3 4]*-2")?.generate()?;
-    // Cycle::from("[1 2 3 4]*[1 2]")?.generate()?;
-    //
-    // assert_cycle_equality("[1 2 3 4]*[1 1]", "[1 2 3 4]")?;
-    // assert_cycle_equality("[1 2 3 4]*[1 2]", "[[1 2] [1 2 3 4]]")?;
-    // Cycle::from("[1 2 3 4]*[1 2]")?.generate()?;
     Ok(())
 }

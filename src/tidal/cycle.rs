@@ -1,30 +1,36 @@
-use std::{
-    collections::{HashMap, HashSet},
-    ops::Sub,
-    rc::Rc,
-};
-
-// #[cfg(test)]
-use std::fmt::Display;
-
-use pest::{Parser, iterators::Pair};
-use pest_derive::Parser;
-
 use rand::{Rng, SeedableRng, rng};
 use rand_xoshiro::Xoshiro256PlusPlus;
+use std::fmt::Debug;
+use std::fmt::Display;
+use std::{collections::HashMap, rc::Rc};
 
 type Fraction = num_rational::Rational32;
-use num_traits::{ConstOne, FromPrimitive, Signed, ToPrimitive, Zero};
+use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 
-use crate::{ParameterChangeEvent, rhythm::euclidean::euclidean};
-
-// -------------------------------------------------------------------------------------------------
-
-const OVERFLOW_ERROR: &str = "Internal error: integer overflow in cycle";
-
-// -------------------------------------------------------------------------------------------------
+use crate::{
+    rhythm::euclidean::euclidean,
+    tidal::{
+        parse::{Parse, Rule},
+        step::{
+            Constant, Single, SpeedExpression, SpeedOp, Step, Subdivision, Target, TargetKind,
+            Targeted, Weighted,
+        },
+    },
+};
 
 type Vars = HashMap<Rc<str>, Step>;
+
+/// Tidal cycle mini notation parser and event generator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cycle {
+    root: Step,
+    event_limit: usize,
+    input: String,
+    source: Option<String>,
+    seed: Option<u64>,
+    state: CycleState,
+    vars: Option<Vars>,
+}
 
 /// public wrapper over a constant Step containing no variables
 /// to be used as a variable for the main cycle
@@ -60,19 +66,8 @@ impl SubCycle {
     }
 }
 
-/// Tidal cycle mini notation parser and event generator.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Cycle {
-    root: Step,
-    event_limit: usize,
-    input: String,
-    source: Option<String>,
-    seed: Option<u64>,
-    state: CycleState,
-    vars: Option<Vars>,
-}
-
 impl Cycle {
+    const OVERFLOW_ERROR: &str = "Internal error: integer overflow in cycle";
     /// Default value for the cycle's event limit option.
     const EVENT_LIMIT_DEFAULT: usize = 0x1000;
 
@@ -81,8 +76,8 @@ impl Cycle {
     ///
     /// Returns a parse error, when the given string is not a valid mini notation expression.
     pub fn from(input: &str) -> Result<Self, String> {
-        CycleParser::parse_from_rule(Rule::mini, input).and_then(|root_pair| {
-            let root = CycleParser::step(root_pair)?;
+        Parse::from_rule(Rule::mini, input).and_then(|root_pair| {
+            let root = Parse::step(root_pair)?;
             let input = input.to_string();
             let state = CycleState {
                 events: 0,
@@ -108,17 +103,6 @@ impl Cycle {
                 cycle.print();
             }
             Ok(cycle)
-        })
-    }
-
-    #[cfg(test)]
-    fn constant_from(input: &str) -> Result<Constant, String> {
-        CycleParser::parse_from_rule(Rule::constant_literal, input).and_then(|root| {
-            let string = root.as_str();
-            match CycleParser::single(root)? {
-                Step::Single(single) => Ok(single.value),
-                _ => Err(format!("single constant expected, found {}", string)),
-            }
         })
     }
 
@@ -247,49 +231,11 @@ impl Cycle {
 /// Musical event with timing and value information within a [`Cycle`].
 #[derive(Clone)]
 pub struct Event {
-    length: Fraction,
-    span: Span,
-    value: Constant,
-    string: Rc<str>,
-    targets: Vec<Target>,
-}
-
-use std::fmt::Debug;
-
-impl Debug for Event {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_fmt(format_args!(
-            "{:?} ({}) [{}]",
-            self.string, self.length, self.span
-        ))
-    }
-}
-impl Debug for Events {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Events::Single(event) => f.write_fmt(format_args!("{:?}", event)),
-            Events::Multi(m) => f.write_fmt(format_args!(
-                "multi ({}) [{}]\n{:#?}",
-                m.length, m.span, m.events
-            )),
-            Events::Poly(p) => f.write_fmt(format_args!(
-                "multi ({}) [{}]\n{:#?}",
-                p.length, p.span, p.channels
-            )),
-        }
-        // f.debug_struct("Span").field("start", &self.start).field("end", &self.end).finish()
-    }
-}
-impl Default for Event {
-    fn default() -> Self {
-        Self {
-            length: Fraction::default(),
-            span: Span::default(),
-            value: Constant::default(),
-            string: Rc::from("~"),
-            targets: vec![],
-        }
-    }
+    pub length: Fraction,
+    pub span: Span,
+    pub value: Constant,
+    pub string: Rc<str>,
+    pub targets: Vec<Target>,
 }
 
 impl Event {
@@ -322,720 +268,30 @@ impl Event {
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
-}
-
-/// Time span for musical events within Cycles.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Span {
-    start: Fraction,
-    end: Fraction,
-}
-
-// #[cfg(test)]
-impl Display for Span {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{:.3} -> {:.3}", self.start, self.end)
-    }
-}
-
-impl Span {
-    pub fn start(&self) -> Fraction {
-        self.start
-    }
-
-    pub fn end(&self) -> Fraction {
-        self.end
-    }
-
-    pub fn length(&self) -> Fraction {
-        self.end - self.start
-    }
-}
-
-/// Possible types of values that are emitted by a [`Cycle`].
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Constant {
-    Null,
-    #[default]
-    Rest,
-    Hold,
-    Float(f64),
-    Integer(i32),
-    Pitch(Pitch),
-    Chord(Pitch, Rc<str>),
-    Target(Target),
-    Name(Rc<str>),
-}
-
-/// Sample/instrument target information for cycle events.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Target {
-    Index(i32),
-    NamedFloat(Rc<str>, f64),
-    Named(Rc<str>),
-}
-
-/// The kind of target used for target assignments
-#[derive(Clone, Debug, PartialEq)]
-pub enum TargetKind {
-    Index,
-    Named(Rc<str>),
-}
-
-impl Target {
-    pub fn equal_key(&self, other: &Self) -> bool {
-        match (self, other) {
-            // both are indices: compare index values
-            (Self::Index(_), Self::Index(_)) => true,
-            // both are names: compare names only
-            (Self::NamedFloat(a, _), Self::NamedFloat(b, _)) => a == b,
-            _ => false,
-        }
-    }
-
-    pub fn to_integer(&self) -> Option<i32> {
-        match self {
-            Target::Index(i) => Some(*i),
-            _ => None,
-        }
-    }
-
-    pub fn named_float(name: &str, float: f64) -> Self {
-        Self::NamedFloat(Rc::from(name), float)
-    }
-}
-
-/// Pitch with note and octave information for cycle events.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pitch {
-    note: u8,
-    octave: u8,
-}
-
-impl Pitch {
-    pub fn midi_note(&self) -> u8 {
-        (self.octave as u32 * 12 + self.note as u32).min(0x7f) as u8
-    }
-}
-
-// -------------------------------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq)]
-enum Step {
-    Var(Rc<str>),
-    Single(Single),
-    Subdivision(Subdivision),
-    Polymeter(Polymeter),
-    Stack(Stack),
-    Choices(Choices),
-    SpeedExpression(SpeedExpression),
-    Replicated(Replicated),
-    Weighted(Weighted),
-    Targeted(Targeted),
-    Degrade(Degraded),
-    Bjorklund(Bjorklund),
-    Ranged(Ranged),
-    Repeat,
-}
-
-impl Default for Step {
-    fn default() -> Self {
-        Self::Single(Single::default())
-    }
-}
-
-impl Step {
-    pub fn constant(constant: Constant, string: Option<&str>) -> Self {
-        Self::Single(Single {
-            value: constant,
-            string: Rc::from(string.unwrap_or_default()),
-        })
-    }
-
-    #[cfg(test)]
-    fn inner_steps(&self) -> Vec<&Step> {
-        match self {
-            Step::Var(_) => vec![],
-            Step::Single(_s) => vec![],
-            Step::Polymeter(p) => p.stack.iter().collect(),
-            Step::Subdivision(sd) => sd.steps.iter().collect(),
-            Step::Choices(cs) => cs.choices.iter().collect(),
-            Step::Stack(st) => st.stack.iter().collect(),
-            Step::SpeedExpression(e) => vec![&e.step, &e.mult],
-            Step::Weighted(e) => vec![&e.step, &e.weight],
-            Step::Replicated(e) => vec![&e.step, &e.repeats],
-            Step::Degrade(e) => vec![&e.step, &e.chance],
-            Step::Targeted(e) => vec![&e.step, &e.target],
-            Step::Bjorklund(b) => {
-                if let Some(rotation) = &b.rotation {
-                    vec![&b.left, &b.steps, &b.pulses, &**rotation]
-                } else {
-                    vec![&b.left, &b.steps, &b.pulses]
-                }
-            }
-            Step::Ranged(r) => vec![&r.start, &r.end],
-            Step::Repeat => vec![],
-        }
-    }
-
-    fn get_vars(&self, vars: &mut HashSet<Rc<str>>) {
-        match self {
-            Step::Var(name) => {
-                vars.insert(Rc::clone(name));
-            }
-            Step::Single(_s) => (),
-            Step::Polymeter(pm) => {
-                pm.stack.iter().for_each(|s| s.get_vars(vars));
-                if let Some(c) = pm.count.as_ref() {
-                    c.get_vars(vars)
-                }
-            }
-            Step::Subdivision(sd) => sd.steps.iter().for_each(|s| s.get_vars(vars)),
-            Step::Choices(cs) => cs.choices.iter().for_each(|s| s.get_vars(vars)),
-            Step::Stack(st) => st.stack.iter().for_each(|s| s.get_vars(vars)),
-            Step::SpeedExpression(e) => {
-                e.step.get_vars(vars);
-                e.mult.get_vars(vars);
-            }
-            Step::Weighted(e) => {
-                e.step.get_vars(vars);
-                e.weight.get_vars(vars);
-            }
-            Step::Replicated(e) => {
-                e.step.get_vars(vars);
-                e.repeats.get_vars(vars);
-            }
-            Step::Degrade(e) => {
-                e.step.get_vars(vars);
-                e.chance.get_vars(vars);
-            }
-            Step::Targeted(e) => {
-                e.step.get_vars(vars);
-                e.target.get_vars(vars);
-            }
-            Step::Bjorklund(b) => {
-                b.steps.get_vars(vars);
-                b.pulses.get_vars(vars);
-                if let Some(rotation) = &b.rotation {
-                    rotation.get_vars(vars);
-                }
-            }
-            Step::Ranged(r) => {
-                r.start.get_vars(vars);
-                r.end.get_vars(vars);
-            }
-            Step::Repeat => (),
-        }
-    }
-
-    fn collect_vars(&self) -> HashSet<Rc<str>> {
-        let mut vars = HashSet::new();
-        self.get_vars(&mut vars);
-        vars
-    }
-
-    fn rest() -> Self {
-        Self::Single(Single {
-            value: Constant::Rest,
-            string: Rc::from("~"),
-        })
-    }
-
-    fn subdivision(steps: Vec<Self>) -> Self {
-        Self::Subdivision(Subdivision { steps })
-    }
-
-    fn alternating(steps: Vec<Self>) -> Self {
-        Self::polymeter(
-            vec![steps],
-            Some(Self::constant(Constant::Integer(1), None)),
-        )
-    }
-    fn polymeter(stack: Vec<Vec<Self>>, count: Option<Self>) -> Self {
-        Self::Polymeter(Polymeter {
-            stack: stack.into_iter().map(Self::subdivision).collect(),
-            count: count.map(Box::new),
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Single {
-    value: Constant,
-    string: Rc<str>,
-}
-
-impl Default for Single {
-    fn default() -> Self {
-        Single {
-            value: Constant::Null,
-            string: Rc::from(""),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Subdivision {
-    steps: Vec<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Polymeter {
-    // a list of exclusively Subdivision steps
-    stack: Vec<Step>,
-    count: Option<Box<Step>>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Choices {
-    choices: Vec<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Stack {
-    stack: Vec<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum SpeedOp {
-    Fast(), // *
-    Slow(), // /
-    Fit(Fraction),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Operator {
-    Speed(SpeedOp),
-    Replicate(), // !
-    Weight(),    // @
-    Target(),    // :
-    Bjorklund(), // (p,s,r)
-    Degrade(),   // ?
-}
-
-impl Operator {
-    fn parse(pair: Pair<Rule>) -> Result<Self, String> {
-        match pair.as_rule() {
-            Rule::op_degrade => Ok(Self::Degrade()),
-            Rule::op_replicate => Ok(Self::Replicate()),
-            Rule::op_weight => Ok(Self::Weight()),
-            Rule::op_fast => Ok(Self::Speed(SpeedOp::Fast())),
-            Rule::op_slow => Ok(Self::Speed(SpeedOp::Slow())),
-            Rule::op_target => Ok(Self::Target()),
-            Rule::op_bjorklund => Ok(Self::Bjorklund()),
-            _ => Err(format!("unsupported operator: {:?}", pair.as_rule())),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct SpeedExpression {
-    op: SpeedOp,
-    step: Box<Step>,
-    mult: Box<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Weighted {
-    step: Box<Step>,
-    weight: Box<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Replicated {
-    step: Box<Step>,
-    repeats: Box<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Degraded {
-    step: Box<Step>,
-    chance: Box<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Targeted {
-    step: Box<Step>,
-    kind: Option<TargetKind>,
-    target: Box<Step>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Bjorklund {
-    left: Box<Step>,
-    steps: Box<Step>,
-    pulses: Box<Step>,
-    rotation: Option<Box<Step>>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Ranged {
-    start: Box<Step>,
-    end: Box<Step>,
-}
-
-// -------------------------------------------------------------------------------------------------
-
-impl Target {
-    fn from_index(index: i32) -> Self {
-        Self::Index(index)
-    }
-
-    fn from_name(str: Rc<str>) -> Self {
-        Self::Named(str)
-    }
-}
-
-impl Pitch {
-    fn parse(pair: Pair<Rule>) -> Pitch {
-        let mut pitch = Pitch { note: 0, octave: 4 };
-        let mut mark: i8 = 0;
-        for p in pair.into_inner() {
-            match p.as_rule() {
-                Rule::note => {
-                    if let Some(c) = String::from(p.as_str()).to_ascii_lowercase().chars().next() {
-                        pitch.note = Self::as_note_value(c).unwrap_or(pitch.note)
-                    }
-                }
-                Rule::octave => pitch.octave = p.as_str().parse::<u8>().unwrap_or(pitch.octave),
-                Rule::mark => match p.as_str() {
-                    "#" => mark = 1,
-                    "b" => mark = -1,
-                    _ => (),
-                },
-                _ => (),
-            }
-        }
-        // maybe an error should be thrown instead of a silent clamp
-        if pitch.note == 0 && mark == -1 {
-            if pitch.octave > 0 {
-                pitch.octave -= 1;
-                pitch.note = 11;
-            }
-        } else if pitch.note == 11 && mark == 1 {
-            if pitch.octave < 10 {
-                pitch.note = 0;
-                pitch.octave += 1;
-            }
-        } else {
-            pitch.note = ((pitch.note as i8) + mark) as u8;
-        }
-        // pitch.note = pitch.note.clamp(0, 127);
-        pitch
-    }
-
-    fn as_note_value(note: char) -> Option<u8> {
-        match note {
-            'c' => Some(0),
-            'd' => Some(2),
-            'e' => Some(4),
-            'f' => Some(5),
-            'g' => Some(7),
-            'a' => Some(9),
-            'b' => Some(11),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(test)]
-impl Display for Pitch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let n = match self.note {
-            0 => "c",
-            1 => "c#",
-            2 => "d",
-            3 => "d#",
-            4 => "e",
-            5 => "f",
-            6 => "f#",
-            7 => "g",
-            8 => "g#",
-            9 => "a",
-            10 => "a#",
-            11 => "b",
-            _ => "",
-        };
-        if self.octave == 4 {
-            f.write_str(n)
-        } else {
-            f.write_fmt(format_args!("{}{}", n, self.octave))
-        }
-    }
-}
-
-impl Constant {
-    fn parse_integer(str: &str) -> Result<i32, String> {
-        if let Some(hex) = str.strip_prefix("0x").or(str.strip_prefix("0X")) {
-            i32::from_str_radix(hex, 16).map_err(|err| err.to_string())
-        } else if let Some(hex) = str.strip_prefix("-0x").or(str.strip_prefix("-0X")) {
-            i32::from_str_radix(hex, 16)
-                .map(|v| -v)
-                .map_err(|err| err.to_string())
-        } else {
-            str.parse::<i32>().map_err(|err| err.to_string())
-        }
-    }
-
-    fn parse_float(str: &str) -> Result<f64, String> {
-        str.parse::<f64>().map_err(|err| err.to_string())
-    }
-
-    fn from_float(str: &str) -> Result<Self, String> {
-        Self::parse_float(str).map(Self::Float)
-    }
-
-    fn from_integer(str: &str) -> Result<Self, String> {
-        Self::parse_integer(str).map(Self::Integer)
-    }
-
-    fn to_integer(&self) -> Option<i32> {
-        match &self {
-            Self::Null => None,
-            Self::Rest => None,
-            Self::Hold => None,
-            Self::Integer(i) => Some(*i),
-            Self::Float(f) => Some(*f as i32),
-            Self::Pitch(n) => Some(n.midi_note() as i32),
-            Self::Chord(p, _m) => Some(p.midi_note() as i32),
-            Self::Target(t) => t.to_integer(),
-            Self::Name(_n) => None,
-        }
-    }
-
-    fn to_float(&self) -> Option<f64> {
-        match &self {
-            Self::Null => None,
-            Self::Float(f) => Some(*f),
-            Self::Integer(i) => Some(*i as f64),
-            Self::Pitch(n) => Some(n.midi_note() as f64),
-            Self::Chord(n, _m) => Some(n.midi_note() as f64),
-            Self::Target(t) => match t {
-                Target::Index(i) => Some(*i as f64),
-                Target::NamedFloat(_, f) => Some(*f),
-                Target::Named(_) => None,
-            },
-
-            Self::Rest => None,
-            Self::Hold => None,
-            Self::Name(_n) => None,
-        }
-    }
-
-    fn to_chance(&self) -> Option<f64> {
-        match &self {
-            Self::Null => None,
-            Self::Rest => None,
-            Self::Hold => None,
-            Self::Integer(i) => Some((*i as f64).clamp(0.0, 100.0) / 100.0),
-            Self::Float(f) => Some(f.clamp(0.0, 1.0)),
-            Self::Pitch(p) => Some((p.midi_note() as f64).clamp(0.0, 128.0) / 128.0),
-            Self::Chord(p, _m) => Some((p.midi_note() as f64).clamp(0.0, 128.0) / 128.0),
-            Self::Target(t) => match t {
-                Target::Index(i) => Some(*i as f64),
-                Target::NamedFloat(_, f) => Some(f.clamp(0.0, 1.0)),
-                Target::Named(_) => None,
-            },
-            Self::Name(_n) => None,
-        }
-    }
-
-    fn to_fraction(&self) -> Option<Fraction> {
-        self.to_float().and_then(Fraction::from_f64)
-    }
-
-    fn to_target_without_kind(&self, string: &Rc<str>) -> Option<Target> {
-        match self {
-            Self::Null => None,
-            Self::Target(t) => Some(t.clone()),
-            Self::Integer(i) => Some(Target::from_index(*i)),
-            Self::Name(name) => Some(Target::from_name(Rc::clone(name))),
-            Self::Float(_) | Self::Pitch(_) | Self::Chord(_, _) => {
-                // pass unexpected values as raw string and let clients deal with conversions or errors
-                Some(Target::from_name(Rc::clone(string)))
-            }
-            Self::Rest | Self::Hold => None,
-        }
-    }
-
-    fn to_target_with_kind(&self, kind: &TargetKind) -> Option<Target> {
-        match self {
-            // inner targets override outer target
-            Self::Target(t) => Some(t.clone()),
-            // // TODO allow string values for target outputs as per #94
-            // Self::Name(_name) => None,
-            _ => match kind {
-                TargetKind::Index => self.to_integer().map(Target::from_index),
-                TargetKind::Named(name) => self
-                    .to_float()
-                    .map(|f| Target::NamedFloat(Rc::clone(name), f)),
-            },
-        }
-    }
-    fn to_target(&self, string: &Rc<str>, kind: Option<&TargetKind>) -> Option<Target> {
-        kind.and_then(|kind| self.to_target_with_kind(kind))
-            .or(self.to_target_without_kind(string))
-    }
-}
-
-impl Span {
-    fn new(start: Fraction, end: Fraction) -> Self {
-        Self { start, end }
-    }
-
-    /// transforms the span relative to an outer span.
-    fn transform(&mut self, outer: &Span) {
-        let outer_length = outer.length();
-        let previous_length = self.length();
-        self.start = outer.start + outer_length * self.start;
-        self.end = self.start + outer_length * previous_length;
-    }
-
-    fn transformed(&self, parent: &Span) -> Self {
-        let outer = parent.length();
-        let start = parent.start + self.start * outer;
-        Self {
-            start,
-            end: start + self.length() * outer,
-        }
-    }
-
-    /// transforms the span to 0..1 based on an outer span
-    /// assumes self is inside outer
-    fn normalize(&mut self, outer: &Span) {
-        let outer_length = outer.length();
-        if outer_length != Fraction::ZERO {
-            self.start = (self.start - outer.start) / outer_length;
-            self.end = (self.end - outer.start) / outer_length;
-        } else {
-            self.start = Fraction::ZERO;
-            self.end = Fraction::ZERO;
-        }
-    }
-
-    fn reverse(&mut self, outer: &Span) {
-        let len = self.length();
-        let start = self.start - outer.start;
-        self.end = outer.end.sub(start);
-        self.start = self.end.sub(len);
-    }
-
-    fn whole_range(&self) -> std::ops::Range<u32> {
-        let start = self.start.floor().to_u32().unwrap_or_default();
-        let end = self.end.ceil().to_u32().unwrap_or_default();
-        start..end
-    }
-
-    fn overlaps(&self, span: &Span) -> bool {
-        self.start < span.end && span.start < self.end
-    }
-
-    fn includes(&self, span: &Span) -> bool {
-        self.start <= span.start && span.start < self.end
-    }
-
-    /// Limit self to not extend beyond the target span
-    /// this function assumes self.overlaps(span) is true
-    fn crop(&mut self, span: &Span) {
-        if self.start < span.start {
-            self.start = span.start;
-        }
-        if self.end > span.end {
-            self.end = span.end
-        }
-    }
-}
-
-impl Default for Span {
-    fn default() -> Self {
-        Span {
-            start: Fraction::ZERO,
-            end: Fraction::ONE,
-        }
-    }
-}
-
-impl Event {
-    #[cfg(test)]
-    fn at(start: Fraction, length: Fraction) -> Self {
-        Self {
-            length,
-            span: Span {
-                start,
-                end: start + length,
-            },
-            string: Rc::from("~"),
-            value: Constant::Rest,
-            targets: vec![],
-        }
-    }
-
-    #[cfg(test)]
-    fn with_note(&self, note: u8, octave: u8) -> Self {
-        let pitch = Pitch { note, octave };
-        Self {
-            value: Constant::Pitch(pitch.clone()),
-            string: Rc::from(pitch.to_string()),
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_chord(&self, note: u8, octave: u8, mode: &str) -> Self {
-        let pitch = Pitch { note, octave };
-        Self {
-            value: Constant::Chord(pitch.clone(), Rc::from(mode)),
-            string: Rc::from(format!("{}'{}", pitch, mode)),
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_int(&self, i: i32) -> Self {
-        Self {
-            value: Constant::Integer(i),
-            string: Rc::from(i.to_string()),
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_name(&self, n: &'static str) -> Self {
-        Self {
-            value: Constant::Name(Rc::from(n)),
-            string: Rc::from(n.to_string()),
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_float(&self, f: f64) -> Self {
-        Self {
-            value: Constant::Float(f),
-            string: Rc::from(f.to_string()),
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_target(&self, target: Target) -> Self {
-        Self {
-            targets: vec![target],
-            ..self.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn with_targets(&self, targets: Vec<Target>) -> Self {
-        Self {
-            targets,
-            ..self.clone()
-        }
-    }
 
     fn extend(&mut self, next: &Event) {
         self.length += next.length;
         self.span.end = next.span.end
+    }
+}
+
+impl Debug for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_fmt(format_args!(
+            "{:?} ({}) [{}]",
+            self.string, self.length, self.span
+        ))
+    }
+}
+impl Default for Event {
+    fn default() -> Self {
+        Self {
+            length: Fraction::default(),
+            span: Span::default(),
+            value: Constant::default(),
+            string: Rc::from("~"),
+            targets: vec![],
+        }
     }
 }
 
@@ -1059,21 +315,117 @@ impl Display for Event {
     }
 }
 
+/// Time span for musical events within Cycles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub start: Fraction,
+    pub end: Fraction,
+}
+
+impl Default for Span {
+    fn default() -> Self {
+        Span {
+            start: Fraction::ZERO,
+            end: Fraction::ONE,
+        }
+    }
+}
+
+// #[cfg(test)]
+impl Display for Span {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{:.3} -> {:.3}", self.start, self.end)
+    }
+}
+
+impl Span {
+    pub fn new(start: Fraction, end: Fraction) -> Self {
+        Self { start, end }
+    }
+
+    pub fn start(&self) -> Fraction {
+        self.start
+    }
+
+    pub fn end(&self) -> Fraction {
+        self.end
+    }
+
+    pub fn length(&self) -> Fraction {
+        self.end - self.start
+    }
+
+    /// transforms the span to 0..1 based on an outer span
+    /// assumes self is inside outer
+    pub fn normalize(&mut self, outer: &Span) {
+        let outer_length = outer.length();
+        if outer_length != Fraction::ZERO {
+            self.start = (self.start - outer.start) / outer_length;
+            self.end = (self.end - outer.start) / outer_length;
+        } else {
+            self.start = Fraction::ZERO;
+            self.end = Fraction::ZERO;
+        }
+    }
+
+    pub fn includes(&self, span: &Span) -> bool {
+        self.start <= span.start && span.start < self.end
+    }
+
+    /// transforms the span relative to an outer span.
+    fn transform(&mut self, outer: &Span) {
+        let outer_length = outer.length();
+        let previous_length = self.length();
+        self.start = outer.start + outer_length * self.start;
+        self.end = self.start + outer_length * previous_length;
+    }
+
+    fn transformed(&self, parent: &Span) -> Self {
+        let outer = parent.length();
+        let start = parent.start + self.start * outer;
+        Self {
+            start,
+            end: start + self.length() * outer,
+        }
+    }
+
+    fn whole_range(&self) -> std::ops::Range<u32> {
+        let start = self.start.floor().to_u32().unwrap_or_default();
+        let end = self.end.ceil().to_u32().unwrap_or_default();
+        start..end
+    }
+
+    fn overlaps(&self, span: &Span) -> bool {
+        self.start < span.end && span.start < self.end
+    }
+
+    /// Limit self to not extend beyond the target span
+    /// this function assumes self.overlaps(span) is true
+    fn crop(&mut self, span: &Span) {
+        if self.start < span.start {
+            self.start = span.start;
+        }
+        if self.end > span.end {
+            self.end = span.end
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct MultiEvents {
-    length: Fraction,
-    span: Span,
-    events: Vec<Events>,
+    pub length: Fraction,
+    pub span: Span,
+    pub events: Vec<Events>,
 }
 
 #[derive(Debug, Clone)]
 struct PolyEvents {
-    length: Fraction,
-    span: Span,
-    channels: Vec<Events>,
+    pub length: Fraction,
+    pub span: Span,
+    pub channels: Vec<Events>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Events {
     Single(Event),
     Multi(MultiEvents),
@@ -1154,14 +506,6 @@ impl Events {
         }
     }
 
-    fn get_span(&self) -> Span {
-        match self {
-            Events::Single(s) => s.span,
-            Events::Multi(m) => m.span,
-            Events::Poly(p) => p.span,
-        }
-    }
-
     fn span_mut(&mut self) -> &mut Span {
         match self {
             Events::Single(s) => &mut s.span,
@@ -1172,15 +516,14 @@ impl Events {
 
     /// Fits a list of events into a Span of 0..1
     fn subdivide_lengths(events: &mut [Events]) {
-        let mut length = Fraction::ZERO;
+        let length = events
+            .iter()
+            .fold(Fraction::ZERO, |l, e| l + e.get_length());
 
-        for e in events.iter_mut() {
-            length += e.get_length();
-        }
-        let step_size = if length != Fraction::ZERO {
-            Fraction::ONE / length
-        } else {
+        let step_size = if length.is_zero() {
             Fraction::ZERO
+        } else {
+            Fraction::ONE / length
         };
         let mut start = Fraction::ZERO;
         for e in events.iter_mut() {
@@ -1204,23 +547,6 @@ impl Events {
                     start = p.span.end
                 }
             }
-        }
-    }
-
-    fn filter_mut<F>(&mut self, predicate: &mut F) -> bool
-    where
-        F: FnMut(&mut Event) -> bool,
-    {
-        match self {
-            Events::Multi(m) => {
-                m.events.retain_mut(|e| e.filter_mut(predicate));
-                !m.events.is_empty()
-            }
-            Events::Poly(p) => {
-                p.channels.retain_mut(|e| e.filter_mut(predicate));
-                !p.channels.is_empty()
-            }
-            Events::Single(e) => predicate(e),
         }
     }
 
@@ -1402,569 +728,7 @@ impl Events {
             Self::merge_holds(events);
         }
     }
-
-    fn reverse(&mut self, outer: &Span) {
-        match self {
-            Events::Single(Event { span, .. }) => {
-                span.reverse(outer);
-            }
-            Events::Multi(MultiEvents { span, events, .. }) => {
-                for e in events.iter_mut() {
-                    e.reverse(outer);
-                }
-                // span.reverse(outer);
-                events.reverse();
-            }
-            Events::Poly(PolyEvents { span, channels, .. }) => {
-                for e in channels.iter_mut() {
-                    e.reverse(outer);
-                }
-                // span.reverse(outer);
-            }
-        }
-    }
-    fn reversed(mut self, span: Option<Span>) -> Self {
-        if let Some(span) = span {
-            self.reverse(&span)
-        }
-        self
-    }
-
-    fn log(self, s: &str) -> Self {
-        println!("\n{s}");
-        self.print(0, (0, 0));
-        self
-    }
-
-    fn print(&self, depth: usize, (i, c): (usize, usize)) {
-        match self {
-            Events::Single(event) => {
-                println!(" {}│{:02}│ {:?}", "    ".repeat(depth), i, event);
-            }
-            Events::Multi(m) => {
-                println!(" {}[{}] {}", "    ".repeat(depth), m.events.len(), m.span);
-
-                for (i, e) in m.events.iter().enumerate() {
-                    e.print(depth + 1, (i, c));
-                }
-            }
-            Events::Poly(p) => {
-                println!(" {}/{}/ {}", "--".repeat(depth), p.channels.len(), p.span);
-                for (ci, e) in p.channels.iter().enumerate() {
-                    e.print(depth + 1, (i, c + ci));
-                }
-            }
-        }
-    }
 }
-
-// -------------------------------------------------------------------------------------------------
-
-#[derive(Parser)]
-#[grammar = "tidal/cycle.pest"]
-struct CycleParser {}
-
-impl CycleParser {
-    fn parse_from_rule(rule: Rule, input: &'_ str) -> Result<Pair<'_, Rule>, String> {
-        match Self::parse(rule, input) {
-            Ok(mut tree) => {
-                if let Some(step_pair) = tree.next() {
-                    #[cfg(test)]
-                    {
-                        println!("\nTREE");
-                        Self::print_pairs(&step_pair, 0);
-                    }
-                    Ok(step_pair)
-                } else {
-                    Err("couldn't parse input".to_string())
-                }
-            }
-            Err(err) => Err(format!("{}", err)),
-        }
-    }
-
-    #[cfg(test)]
-    fn print_pairs(pair: &Pair<Rule>, level: usize) {
-        println!(
-            "{} {:?} {:?}",
-            indent_lines(level),
-            pair.as_rule(),
-            pair.as_str()
-        );
-        for p in pair.clone().into_inner() {
-            Self::print_pairs(&p, level + 1)
-        }
-    }
-
-    /// the errors here should be unreachable unless there is a bug in the pest grammar
-    /// recursively parse a pair as a Step
-    fn step(pair: Pair<Rule>) -> Result<Step, String> {
-        match pair.as_rule() {
-            Rule::variable => Self::variable(pair),
-            Rule::single => Ok(Self::single(pair)?),
-            Rule::repeat => Ok(Step::Repeat),
-            Rule::subdivision | Rule::mini => Self::group(pair, Step::subdivision),
-            Rule::alternating => Self::group(pair, Step::alternating),
-            Rule::polymeter => Self::polymeter(pair),
-            Rule::range => Self::range(pair),
-            Rule::expression => Self::expression(pair),
-            _ => Err(format!(
-                "unexpected rule, this is a bug in the parser\n{:?}",
-                pair
-            )),
-        }
-    }
-
-    fn variable(pair: Pair<Rule>) -> Result<Step, String> {
-        pair.into_inner()
-            .next()
-            .ok_or_else(|| "error in grammar, missing variable name".to_string())
-            .map(|name_pair| Rc::from(name_pair.as_str()))
-            .map(Step::Var)
-    }
-
-    fn variable_target(
-        pair: Pair<Rule>,
-        target_name: &str,
-        kind: TargetKind,
-    ) -> Result<Step, String> {
-        let name = Rc::from(target_name);
-        pair.clone()
-            .into_inner()
-            .next()
-            .map(|variable_pair| {
-                Ok(Step::Targeted(Targeted {
-                    step: Box::new(Step::Single(Single {
-                        value: Constant::Null,
-                        string: Rc::clone(&name),
-                    })),
-                    kind: Some(kind),
-                    target: Box::new(Self::variable(variable_pair)?),
-                }))
-            })
-            .ok_or_else(|| format!("error in grammar, unexpected rule for variable\n{pair:?}"))?
-    }
-
-    /// parse a pair inside a single as a value
-    fn single(pair: Pair<Rule>) -> Result<Step, String> {
-        let pair = pair
-            .clone()
-            .into_inner()
-            .next()
-            .ok_or_else(|| format!("empty single {}", pair))?;
-
-        let string = Rc::from(pair.as_str());
-
-        let constant =
-            match pair.as_rule() {
-                // Rule::variable => Self::variable(pair),
-                Rule::target => {
-                    let name = pair.as_str().get(0..1).ok_or_else(|| {
-                        format!("error in grammar, missing target key in pair\n{:?}", pair)
-                    })?;
-                    let value = pair.clone().into_inner().next().ok_or_else(|| {
-                        format!("error in grammar, missing target value in pair\n{:?}", pair)
-                    })?;
-
-                    match name.as_bytes() {
-                        b"#" => match value.as_rule() {
-                            Rule::integer => Constant::Target(Target::Index(
-                                Constant::parse_integer(value.as_str())?,
-                            )),
-                            Rule::variable => {
-                                return Self::variable_target(pair, name, TargetKind::Index);
-                            }
-                            _ => {
-                                return Err("error in grammar, unexpected rule for target index"
-                                    .to_string());
-                            }
-                        },
-                        _ => match value.as_rule() {
-                            Rule::float => Constant::Target(Target::NamedFloat(
-                                Rc::from(name),
-                                Constant::parse_float(value.as_str())?,
-                            )),
-                            Rule::variable => {
-                                return Self::variable_target(
-                                    pair,
-                                    name,
-                                    TargetKind::Named(Rc::from(name)),
-                                );
-                            }
-                            _ => {
-                                return Err("error in grammar, unexpected rule for target float"
-                                    .to_string());
-                            }
-                        },
-                    }
-                }
-                _ => match pair.as_rule() {
-                    Rule::integer => Constant::from_integer(pair.as_str())?,
-                    Rule::float => Constant::from_float(pair.as_str())?,
-                    Rule::number => {
-                        if let Some(n) = pair.into_inner().next() {
-                            match n.as_rule() {
-                                Rule::integer => Constant::from_integer(n.as_str())?,
-                                Rule::float => Constant::from_float(n.as_str())?,
-                                _ => return Err(format!("unrecognized number\n{:?}", n)),
-                            }
-                        } else {
-                            return Err("empty single".to_string());
-                        }
-                    }
-                    Rule::hold => Constant::Hold,
-                    Rule::rest => Constant::Rest,
-                    Rule::pitch => Constant::Pitch(Pitch::parse(pair)),
-                    Rule::chord => {
-                        let mut pitch = Pitch { note: 0, octave: 4 };
-                        let mut mode = "";
-                        for p in pair.into_inner() {
-                            match p.as_rule() {
-                                Rule::pitch => {
-                                    pitch = Pitch::parse(p);
-                                }
-                                Rule::mode => {
-                                    mode = p.as_str();
-                                }
-                                _ => (),
-                            }
-                        }
-                        Constant::Chord(pitch, Rc::from(mode))
-                    }
-                    Rule::name => Constant::Name(Rc::from(pair.as_str())),
-                    _ => return Err(format!("unrecognized target value\n{:?}", pair)),
-                },
-            };
-
-        Ok(Step::Single(Single {
-            value: constant,
-            string,
-        }))
-    }
-
-    /// helper to split a list of pairs over a rule, used for stacks and split shorthand
-    fn split_over(pairs: Vec<Pair<Rule>>, rule: Rule) -> Vec<Vec<Pair<Rule>>> {
-        pairs.into_iter().fold(vec![vec![]], |mut a, p| {
-            if p.as_rule() == rule {
-                a.push(vec![])
-            } else {
-                a.last_mut()
-                    .expect("we start the fold with one vec inside")
-                    .push(p)
-            }
-            a
-        })
-    }
-
-    fn with_choices(pairs: Vec<Pair<Rule>>) -> Result<Vec<Step>, String> {
-        let mut choiced_pairs: Vec<Vec<Pair<Rule>>> = vec![];
-
-        let mut is_choice = false;
-        for p in pairs.into_iter().filter(|p| p.as_rule() != Rule::EOI) {
-            if p.as_rule() == Rule::choice_op {
-                is_choice = true;
-            } else if is_choice {
-                let last = choiced_pairs
-                    .last_mut()
-                    .ok_or("this can never happen as '|' can never start a section")?;
-                last.push(p);
-                is_choice = false
-            } else {
-                choiced_pairs.push(vec![p])
-            }
-        }
-
-        choiced_pairs
-            .into_iter()
-            .map(|vs| {
-                if let Some(first) = vs.first() {
-                    if vs.len() > 1 {
-                        Ok(Step::Choices(Choices {
-                            choices: Self::with_choices(vs)?,
-                        }))
-                    } else {
-                        Self::step(first.clone())
-                    }
-                } else {
-                    Ok(Step::rest())
-                }
-            })
-            .collect()
-    }
-
-    fn section(pairs: Vec<Pair<Rule>>) -> Result<Vec<Step>, String> {
-        let split_pairs = Self::split_over(pairs, Rule::split_op)
-            .into_iter()
-            .map(Self::with_choices)
-            .collect::<Result<Vec<Vec<Step>>, String>>()?;
-
-        Ok(if split_pairs.len() > 1 {
-            split_pairs.into_iter().map(Step::subdivision).collect()
-        } else {
-            split_pairs.first().unwrap_or(&vec![]).to_owned()
-        })
-    }
-
-    fn stacks(pairs: Vec<Pair<Rule>>) -> Result<Vec<Vec<Step>>, String> {
-        let mut stacks = Self::split_over(pairs, Rule::stack_op)
-            .into_iter()
-            .map(Self::section)
-            .collect::<Result<Vec<Vec<Step>>, String>>()?;
-        stacks.retain(|s| !s.is_empty());
-        Ok(stacks)
-    }
-
-    fn group(pair: Pair<Rule>, fun: fn(Vec<Step>) -> Step) -> Result<Step, String> {
-        let stacks = Self::stacks(pair.into_inner().collect())?;
-
-        match stacks.len() {
-            0 => Ok(Step::rest()),
-            1 => {
-                let steps = stacks.first().unwrap();
-                if steps.is_empty() {
-                    Ok(Step::rest())
-                } else {
-                    Ok(fun(steps.to_owned()))
-                }
-            }
-            _ => Ok(Step::Stack(Stack {
-                stack: stacks.into_iter().map(fun).collect(),
-            })),
-        }
-    }
-
-    fn polymeter_tail(pair: Pair<Rule>) -> Result<Step, String> {
-        if let Some(count) = pair.clone().into_inner().next() {
-            Self::step(count)
-        } else {
-            Err(format!(
-                "error in grammar, missing polymeter count '{}'",
-                pair.as_str()
-            ))
-        }
-    }
-
-    fn polymeter(pair: Pair<Rule>) -> Result<Step, String> {
-        let (stacked_pairs, count_pairs): (Vec<Pair<Rule>>, Vec<Pair<Rule>>) = pair
-            .into_inner()
-            .partition(|p| p.as_rule() != Rule::polymeter_tail);
-
-        let count: Option<Step> = if let Some(pair) = count_pairs.first() {
-            Some(Self::polymeter_tail(pair.to_owned())?)
-        } else {
-            None
-        };
-
-        let stacks = Self::stacks(stacked_pairs)?;
-
-        let (stack, steps): (Option<Vec<Vec<Step>>>, Option<Vec<Step>>) =
-            if let Some(first) = stacks.first() {
-                if stacks.len() > 1 {
-                    (Some(stacks), None)
-                } else {
-                    (None, Some(first.to_owned()))
-                }
-            } else {
-                (None, None)
-            };
-
-        match (count, stack, steps) {
-            // empty polymeters become a single rest
-            // {}, {}%2 ...
-            (_, None, None) => Ok(Step::rest()),
-            // if there is only one section and no count, it is treated as a subdivision
-            (None, None, Some(steps)) => Ok(Step::subdivision(steps)),
-            // a mono polymeter with optional count
-            (count, None, Some(steps)) => Ok(Step::polymeter(vec![steps], count)),
-            // a stacked polymeter with optional count
-            (count, Some(stack), _) => Ok(Step::polymeter(stack, count)),
-        }
-    }
-
-    fn integer_or_variable(pair: Pair<Rule>) -> Result<Step, String> {
-        match pair.as_rule() {
-            Rule::integer => Ok(Step::constant(
-                Constant::Integer(pair.as_str().parse::<i32>().map_err(|_| {
-                    format!(
-                        "error in grammar, integer cannot be parsed '{}'",
-                        pair.as_str()
-                    )
-                })?),
-                Some(pair.as_str()),
-            )),
-            Rule::variable => Self::variable(pair),
-            _ => Err("error in grammar".to_string()),
-        }
-    }
-
-    fn range(pair: Pair<Rule>) -> Result<Step, String> {
-        let mut inner = pair.clone().into_inner();
-
-        let start_pair = inner
-            .next()
-            .ok_or_else(|| format!("error in grammar, empty range expression\n{:?}", pair))?;
-
-        let end_pair = inner
-            .next()
-            .ok_or("error in grammar, incomplete range expression")?;
-
-        Ok(Step::Ranged(Ranged {
-            start: Box::new(Self::integer_or_variable(start_pair)?),
-            end: Box::new(Self::integer_or_variable(end_pair)?),
-        }))
-    }
-
-    fn bjorklund(left: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let mut inner = op_pair.clone().into_inner();
-
-        let steps = inner
-            .next()
-            .ok_or_else(|| format!("no steps in bjorklund\n{:?}", op_pair))
-            .and_then(Self::step)?;
-
-        let pulses = inner
-            .next()
-            .ok_or_else(|| format!("no pulse in bjorklund\n{:?}", op_pair))
-            .and_then(Self::step)?;
-
-        let rotate = inner.next().map(Self::step).transpose()?;
-
-        Ok(Step::Bjorklund(Bjorklund {
-            left: Box::new(left),
-            pulses: Box::new(pulses),
-            steps: Box::new(steps),
-            rotation: rotate.map(Box::new),
-        }))
-    }
-
-    fn invalid_right_hand() -> String {
-        String::from("unreachable: missing right hand side from op_pair, error in grammar!")
-    }
-
-    fn optional_single_right_hand(
-        op_pair: Pair<Rule>,
-        default: fn() -> Step,
-    ) -> Result<Step, String> {
-        if let Some(pair) = op_pair.into_inner().next() {
-            match pair.as_rule() {
-                Rule::single => Self::single(pair),
-                Rule::variable => Self::variable(pair),
-                _ => Err("error in grammar".to_string()),
-            }
-        } else {
-            Ok(default())
-        }
-    }
-
-    // TODO allow for a pattern on the right for weight and replicate
-    // with the current pest setup, this seems impossible if we want to support optional parameter here
-    // at least it is impossible without major rearrangement of the grammar and parsing
-    fn weight_expression(left: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let weight = Self::optional_single_right_hand(op_pair, || {
-            Step::constant(Constant::Float(2.0), Some("2.0"))
-        })?;
-
-        Ok(Step::Weighted(Weighted {
-            step: Box::new(left),
-            weight: Box::new(weight),
-        }))
-    }
-
-    fn replicate_expression(left: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let count = Self::optional_single_right_hand(op_pair, || {
-            Step::constant(Constant::Float(2.0), Some("2.0"))
-        })?;
-
-        Ok(Step::Replicated(Replicated {
-            step: Box::new(left),
-            repeats: Box::new(count),
-        }))
-    }
-
-    fn degrade_expression(step: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let chance = Self::optional_single_right_hand(op_pair, || {
-            Step::constant(Constant::Float(0.5), Some("0.5"))
-        })?;
-
-        Ok(Step::Degrade(Degraded {
-            step: Box::new(step),
-            chance: Box::new(chance),
-        }))
-    }
-
-    fn speed_expression(left: Step, op: SpeedOp, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let right = op_pair
-            .into_inner()
-            .next()
-            .ok_or_else(Self::invalid_right_hand)
-            .and_then(Self::step)?;
-        Ok(Step::SpeedExpression(SpeedExpression {
-            step: Box::new(left),
-            mult: Box::new(right),
-            op,
-        }))
-    }
-
-    fn target_expression(left: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
-        let right = op_pair
-            .into_inner()
-            .next()
-            .ok_or_else(Self::invalid_right_hand)?;
-
-        let (kind, target) = match right.as_rule() {
-            Rule::target_assign => {
-                let mut right = right.into_inner();
-
-                let target_name_pair =
-                    right.next().ok_or("error in grammar, missing target key")?;
-                if target_name_pair.as_rule() != Rule::target_name {
-                    return Err("error in grammar, expected target_name".to_string());
-                }
-
-                let p = right.next().ok_or("missing step pattern")?;
-                let mut target_name = target_name_pair.into_inner();
-                if let Some(target_name) = target_name.next() {
-                    // target name was specified
-                    (Some(TargetKind::Named(Rc::from(target_name.as_str()))), p)
-                } else {
-                    // # was used as indexed target
-                    (Some(TargetKind::Index), p)
-                }
-            }
-            _ => (None, right),
-        };
-
-        Ok(Step::Targeted(Targeted {
-            step: Box::new(left),
-            kind,
-            target: Box::new(Self::step(target)?),
-        }))
-    }
-
-    fn expression(pair: Pair<Rule>) -> Result<Step, String> {
-        let mut inner = pair.clone().into_inner();
-        // Initialize 'left' with the first step (single or group).
-        let mut left = Self::step(
-            inner
-                .next()
-                .ok_or_else(|| format!("empty expression\n{:?}", pair))?,
-        )?;
-        // Loop over operators and parameters, creating a nested expression if multiple pairs are present
-        for op_pair in inner {
-            left = match Operator::parse(op_pair.clone())? {
-                Operator::Replicate() => Self::replicate_expression(left, op_pair)?,
-                Operator::Weight() => Self::weight_expression(left, op_pair)?,
-                Operator::Speed(op) => Self::speed_expression(left, op, op_pair)?,
-                Operator::Target() => Self::target_expression(left, op_pair)?,
-                Operator::Degrade() => Self::degrade_expression(left, op_pair)?,
-                Operator::Bjorklund() => Self::bjorklund(left, op_pair)?,
-            }
-        }
-        Ok(left)
-    }
-}
-
-// -------------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq)]
 struct CycleState {
@@ -2066,11 +830,10 @@ impl Cycle {
         cycle: u32,
         limit: usize,
         vars: Option<&Vars>,
-    ) -> Result<(Vec<Vec<Event>>, Span), String> {
-        let mut events = Self::output(step, state, cycle, limit, true, vars)?;
-        events.transform_spans(&events.get_span());
-        let span = events.get_span();
-        Ok((events.into_flat_channels(), span))
+    ) -> Result<Vec<Vec<Event>>, String> {
+        Ok(Self::output(step, state, cycle, limit, true, vars)?
+            .transformed(&Span::default())
+            .into_flat_channels())
     }
 
     // generate events from Target expressions
@@ -2104,32 +867,39 @@ impl Cycle {
             }
             _ => {
                 // generate all the events as flat vecs from both the left and right side of the expression
-                let (left_channels, left_span) =
-                    Self::output_flat(step, state, cycle, limit, vars)?;
-                let (target_channels, _) =
-                    Self::output_flat(target_step, state, cycle, limit, vars)?;
+                let left_channels = Self::output_flat(step, state, cycle, limit, vars)?;
+                let target_channels = Self::output_flat(target_step, state, cycle, limit, vars)?;
 
                 // iterate over channels from both sides to create necessary new stacks if the right side is polyphonic
-                let mut channel_events: Vec<Events> = Vec::with_capacity(target_channels.len());
-                for channel in target_channels.into_iter() {
-                    for left_channel in left_channels.iter() {
-                        let mut cloned_left = left_channel.clone();
-                        Self::apply_targets(&mut cloned_left, &channel, target_kind);
-                        channel_events.push(Events::multi(
-                            cloned_left.into_iter().map(Events::Single).collect(),
-                            left_span.length(),
-                            left_span,
-                        ));
-                    }
-                }
+                // let mut channel_events: Vec<Events> = Vec::with_capacity(target_channels.len());
                 // put all the resulting events back together
-                Ok(Events::poly(channel_events, left_span.length(), left_span))
+                Ok(Events::poly(
+                    target_channels
+                        .into_iter()
+                        .flat_map(|channel| {
+                            left_channels
+                                .iter()
+                                .map(|left_channel| {
+                                    let mut cloned_left = left_channel.clone();
+                                    Self::apply_targets(&mut cloned_left, &channel, target_kind);
+                                    Events::multi(
+                                        cloned_left.into_iter().map(Events::Single).collect(),
+                                        Fraction::ONE,
+                                        Span::default(),
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .collect::<Vec<_>>(),
+                    Fraction::ONE,
+                    Span::default(),
+                ))
             }
         }
     }
 
     fn scaled_span(cycle: u32, mult: Fraction) -> Result<Span, String> {
-        let a = Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)? * mult;
+        let a = Fraction::from_u32(cycle).ok_or(Self::OVERFLOW_ERROR)? * mult;
         let b = a + mult;
         Ok(Span::new(a, b))
     }
@@ -2149,8 +919,8 @@ impl Cycle {
                 .whole_range()
                 .map(|cycle| {
                     let span = Span::new(
-                        Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)?,
-                        Fraction::from_u32(cycle + 1).ok_or(OVERFLOW_ERROR)?,
+                        Fraction::from_u32(cycle).ok_or(Self::OVERFLOW_ERROR)?,
+                        Fraction::from_u32(cycle + 1).ok_or(Self::OVERFLOW_ERROR)?,
                     );
 
                     Ok(Self::output(step, state, cycle, limit, overlap, vars)?.transformed(&span))
@@ -2177,10 +947,8 @@ impl Cycle {
             Step::Single(single) => {
                 // apply multiplier
                 let mult = Self::step_multiplier(op, &single.value);
-                let span = Self::scaled_span(cycle, mult)?;
-                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
-                    .normalized(&span)
-                    .reversed(mult.is_negative().then_some(Span::default())))
+                let span = Self::scaled_span(cycle, mult.abs())?;
+                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?.normalized(&span))
             }
             _ => {
                 // output mult events from the right-side step
@@ -2199,7 +967,6 @@ impl Cycle {
                                 let crop_window = &event.span.transformed(&span);
                                 Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
                                     .cropped(crop_window, true)
-                                    .reversed(mult.is_negative().then_some(*crop_window))
                                     .normalized(&span))
                             })
                             .collect::<Result<Vec<_>, String>>()?;
@@ -2460,6 +1227,8 @@ impl Cycle {
 
     #[cfg(test)]
     fn print_steps(step: &Step, level: usize) {
+        use crate::tidal::parse::indent_lines;
+
         let name = match step {
             Step::Var(name) => format!("Var {name:?}"),
             Step::Single(s) => match &s.value {
@@ -2490,17 +1259,3 @@ impl Cycle {
         Self::print_steps(&self.root, 0);
     }
 }
-
-// -------------------------------------------------------------------------------------------------
-
-#[cfg(test)]
-fn indent_lines(level: usize) -> String {
-    let mut lines = String::new();
-    for i in 0..level {
-        lines += [" │", " |"][i % 2];
-    }
-    lines
-}
-
-#[cfg(test)]
-mod tests;
