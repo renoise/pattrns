@@ -209,7 +209,7 @@ impl Cycle {
                     println!(" /{}", ci);
                 }
                 for (i, event) in channel.iter().enumerate() {
-                    println!("  │{:02}│ {}", i, event);
+                    println!("  │{:02}│ {} {}", i, event, event.hold);
                 }
             }
         }
@@ -489,6 +489,7 @@ impl Events {
             string: Rc::from("~"),
             value: Constant::Rest,
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -499,6 +500,7 @@ impl Events {
             string: Rc::from(name),
             value: Constant::Name(Rc::from(name)),
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -1043,6 +1045,7 @@ impl Cycle {
                     string: Rc::clone(&s.string),
                     value: s.value.clone(),
                     targets: vec![],
+                    hold: false,
                 })
             }
             Step::Subdivision(sd) => {
