@@ -381,7 +381,6 @@ impl Pitch {
 pub struct Indexed {
     steps: Box<Step>,
     index: Box<Step>,
-    alternating: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -520,7 +519,6 @@ impl Step {
             Self::Indexed(Indexed {
                 steps: Box::new(Self::subdivision(steps)),
                 index: Box::new(index),
-                alternating: false,
             })
         } else {
             Self::subdivision(steps)
@@ -528,15 +526,20 @@ impl Step {
     }
 
     fn alternating_with_index(steps: Vec<Self>, index: Option<Self>) -> Self {
-        if let Some(index) = index {
-            Self::Indexed(Indexed {
-                steps: Box::new(Self::subdivision(steps)),
-                index: Box::new(index),
-                alternating: true,
-            })
+        Self::alternating(if let Some(index) = index {
+            steps
+                .into_iter()
+                .map(|s| {
+                    Step::SpeedExpression(SpeedExpression {
+                        op: SpeedOp::Fast(),
+                        step: Box::new(s),
+                        mult: Box::new(index.clone()),
+                    })
+                })
+                .collect()
         } else {
-            Self::alternating(steps)
-        }
+            steps
+        })
     }
 
     fn alternating(steps: Vec<Self>) -> Self {
@@ -2258,7 +2261,6 @@ impl Cycle {
                 let mut indices =
                     Self::output(s.index.as_ref(), state, cycle, limit, overlap, vars)?;
                 let length = Self::sub_length(&s.steps, state, cycle, limit, overlap, vars)?;
-                let offset = if s.alternating { cycle } else { 0 };
                 indices.mutate_singles(&mut |event: Event, events: &mut Events| {
                     *events = if let Some(i) = event.value.to_index(length.to_integer() as usize) {
                         let mut out = Self::output_with_speed(
@@ -2266,7 +2268,7 @@ impl Cycle {
                             &SpeedOp::Fit(length),
                             &Step::constant(Constant::Integer(1), None),
                             state,
-                            offset + i as u32,
+                            i as u32,
                             limit,
                             overlap,
                             vars,

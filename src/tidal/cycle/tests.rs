@@ -90,7 +90,7 @@ fn indexing() -> Result<(), String> {
     assert_cycle_equality("[a b c d]%<1 2 3>", "a")?;
     assert_cycle_equality("[a b c d]%<[1*8 2*4 3*2 4]>", "a*8 b*4 c*2 d")?;
 
-    assert_cycles_equality("<a b c d>%2", &["b", "c", "d", "a"])?;
+    assert_cycles_equality("<a b c d>%2", &["a*2", "b*2", "c*2", "d*2"])?;
     Ok(())
 }
 
