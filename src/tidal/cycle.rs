@@ -197,7 +197,8 @@ impl Cycle {
         )?;
         self.state.iteration += 1;
         events.transform_spans(&Span::default());
-        let channels = events.into_flat_channels();
+        let mut channels = events.into_flat_channels();
+        Events::fill_rests(&mut channels);
 
         #[cfg(test)]
         {
@@ -715,6 +716,39 @@ impl Events {
                 }
             }
             *events = result
+        }
+    }
+    // fills rests into gaps inside channels above the first
+    fn fill_rests(channels: &mut [Vec<Event>]) {
+        if channels.len() > 1 {
+            for channel in channels.iter_mut() {
+                if channel.is_empty() {
+                    channel.push(Event::default());
+                    continue;
+                }
+
+                let len = channel.len();
+                let old = std::mem::take(channel);
+                let new = Vec::with_capacity(len);
+
+                *channel = old.into_iter().fold(new, |mut cs, e| {
+                    if let Some(last) = cs.last() {
+                        if last.span.end != e.span.start {
+                            cs.push(Event::default().with_span(last.span.end, e.span.start))
+                        }
+                    } else if e.span.start != Fraction::ZERO {
+                        cs.push(Event::default().with_span(Fraction::ZERO, e.span.start))
+                    }
+                    cs.push(e);
+                    cs
+                });
+
+                if let Some(last) = channel.last() {
+                    if last.span.end != Fraction::ONE {
+                        channel.push(Event::default().with_span(last.span.end, Fraction::ONE))
+                    }
+                }
+            }
         }
     }
 
