@@ -963,6 +963,9 @@ fn generate() -> Result<(), String> {
                 Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(1),
             ]],
             vec![vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 3))
+                    .with_int(1)
+                    .with_hold(),
                 Event::at(Fraction::new(1, 3), Fraction::new(2, 3)).with_int(2),
             ]],
             vec![vec![
@@ -990,6 +993,9 @@ fn generate() -> Result<(), String> {
         [[
             Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
             Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(0),
+            Event::at(Fraction::new(3, 6), Fraction::new(1, 6))
+                .with_int(0)
+                .with_hold(),
             Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(0),
         ]]
     );

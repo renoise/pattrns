@@ -224,7 +224,7 @@ impl Cycle {
                     println!(" /{}", ci);
                 }
                 for (i, event) in channel.iter().enumerate() {
-                    println!("  │{:02}│ {}", i, event);
+                    println!("  │{:02}│ {} {}", i, event, event.hold);
                 }
             }
         }
@@ -252,6 +252,7 @@ pub struct Event {
     value: Constant,
     string: Rc<str>,
     targets: Vec<Target>,
+    hold: bool,
 }
 
 impl Default for Event {
@@ -262,6 +263,7 @@ impl Default for Event {
             value: Constant::default(),
             string: Rc::from("~"),
             targets: vec![],
+            hold: false,
         }
     }
 }
@@ -297,10 +299,9 @@ impl Event {
         &self.targets
     }
 
-    fn with_span(mut self, start: Fraction, end: Fraction) -> Self {
-        self.span = Span::new(start, end);
-        self.length = self.span.length();
-        self
+    /// Check whether the event is a held down event from a previous cycle iteration
+    pub fn is_hold(&self) -> bool {
+        self.hold
     }
 }
 
@@ -920,6 +921,17 @@ impl Default for Span {
 }
 
 impl Event {
+    fn extend(&mut self, next: &Event) {
+        self.length += next.length;
+        self.span.end = next.span.end
+    }
+
+    fn with_span(mut self, start: Fraction, end: Fraction) -> Self {
+        self.span = Span::new(start, end);
+        self.length = self.span.length();
+        self
+    }
+
     #[cfg(test)]
     fn at(start: Fraction, length: Fraction) -> Self {
         Self {
@@ -931,6 +943,7 @@ impl Event {
             string: Rc::from("~"),
             value: Constant::Rest,
             targets: vec![],
+            hold: false,
         }
     }
 
@@ -997,9 +1010,9 @@ impl Event {
         }
     }
 
-    fn extend(&mut self, next: &Event) {
-        self.length += next.length;
-        self.span.end = next.span.end
+    #[cfg(test)]
+    fn with_hold(self) -> Self {
+        Self { hold: true, ..self }
     }
 }
 
@@ -1052,6 +1065,7 @@ impl Events {
             string: Rc::from("~"),
             value: Constant::Rest,
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -1062,6 +1076,7 @@ impl Events {
             string: Rc::from(name),
             value: Constant::Name(Rc::from(name)),
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -1177,14 +1192,16 @@ impl Events {
 
     fn crop(&mut self, span: &Span, overlap: bool) {
         self.filter_mut(&mut |e| {
-            let keep = if overlap {
-                span.overlaps(&e.span)
-            } else {
-                span.includes(&e.span)
-            };
+            let keep = span.overlaps(&e.span);
 
             if keep {
-                e.span.crop(span);
+                if !overlap && !span.includes(&e.span) {
+                    e.hold = true;
+                    e.span.crop(span);
+                    e.length = e.span.length();
+                } else {
+                    e.span.crop(span);
+                }
             }
             keep
         });
@@ -2186,6 +2203,7 @@ impl Cycle {
                     string: Rc::clone(&s.string),
                     value: s.value.clone(),
                     targets: vec![],
+                    hold: false,
                 })
             }
             Step::Subdivision(sd) => {
