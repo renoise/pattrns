@@ -1,6 +1,6 @@
 # Gate
 
-A pattern's [`gate`](../API/pattern.md#gate) is an optional filter unit that determines whether or not an event should be passed from the [pulse](./pulse.md) to the [event](./event.md) stage. It can be used to statically or dynamically filter out pulses.
+A pattern's [`gate`](../API/pattern.md#PatternOptions.gate) is an optional filter unit that determines whether or not an event should be passed from the [pulse](./pulse.md) to the [event](./event.md) stage. It can be used to statically or dynamically filter out pulses.
 
 The default gate is a *threshold gate*, which passes all pulse values > 0. 
 

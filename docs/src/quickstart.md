@@ -13,7 +13,7 @@ All the examples in this quickstart are available in the [Online Playground](htt
 - [Basic Patterns](#basic-patterns)
 - [Rhythm Variations](#rhythm-variations)
 - [Notes and Scales](#notes-and-scales)
-- [Cycles Mini-Notation](#cycles-mini-notation)
+- [Cycles Mini-Notation](#tidal-cycles-mini-notation)
 - [Dynamic Pulses & Events](#dynamic-pulses--events)
 - [Advanced Techniques](#advanced-techniques)
 
