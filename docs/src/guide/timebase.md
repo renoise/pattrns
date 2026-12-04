@@ -1,6 +1,6 @@
 # Timebase
 
-A pattern's [`timebase`](../API/pattern.md#unit) represents the unit of time for the pattern, either in musical beats or wall-clock time (seconds, ms). It defines the unit and duration of a single step in patterns. The time base is static and thus can't be changed during runtime.
+A pattern's [`timebase`](../API/pattern.md#PatternOptions.unit) represents the unit of time for the pattern, either in musical beats or wall-clock time (seconds, ms). It defines the unit and duration of a single step in patterns. The time base is static and thus can't be changed during runtime.
 
 The default time unit of pattern is a beat. 
 
@@ -27,7 +27,7 @@ The BPM and signature (beats per bar) settings are configured by the application
 
 ## Resolution
 
-The [`resolution`](../API/pattern.md#resolution) property acts as an additional multiplier to the time unit and can be any positive real number. You can use it to scale the unit or to create odd time signatures.
+The [`resolution`](../API/pattern.md#PatternOptions.resolution) property acts as an additional multiplier to the time unit and can be any positive real number. You can use it to scale the unit or to create odd time signatures.
 
 ## Examples
 

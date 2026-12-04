@@ -166,7 +166,7 @@ cycle("[c4 d#4 e4]:<v.1 v.2 v.3 v.4>")
 
 ### Mapping
 
-Notes and chords in cycles are expressed as [note strings](./notes&scales.md#note-strings) in pattrns. But you can also dynamically evaluate and map cycle identifiers using the cycle [`map`](../API/cycle.md#map) function.
+Notes and chords in cycles are expressed as [note strings](./notes&scales.md#note-strings) in pattrns. But you can also dynamically evaluate and map cycle identifiers using the cycle [`map`](../API/cycle.md#Cycle.map) function.
 
 This allows you, for example, to inject [parameters](./parameters.md) into cycles or to use custom identifiers.
 
