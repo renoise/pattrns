@@ -1,21 +1,22 @@
 use std::{
     collections::{HashMap, HashSet},
+    ops::Sub,
     rc::Rc,
 };
 
-#[cfg(test)]
+// #[cfg(test)]
 use std::fmt::Display;
 
-use pest::{iterators::Pair, Parser};
+use pest::{Parser, iterators::Pair};
 use pest_derive::Parser;
 
-use rand::{rng, Rng, SeedableRng};
+use rand::{Rng, SeedableRng, rng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 
 type Fraction = num_rational::Rational32;
-use num_traits::{FromPrimitive, ToPrimitive};
+use num_traits::{ConstOne, FromPrimitive, Signed, ToPrimitive, Zero};
 
-use crate::rhythm::euclidean::euclidean;
+use crate::{ParameterChangeEvent, rhythm::euclidean::euclidean};
 
 // -------------------------------------------------------------------------------------------------
 
@@ -244,7 +245,7 @@ impl Cycle {
 }
 
 /// Musical event with timing and value information within a [`Cycle`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Event {
     length: Fraction,
     span: Span,
@@ -253,6 +254,32 @@ pub struct Event {
     targets: Vec<Target>,
 }
 
+use std::fmt::Debug;
+
+impl Debug for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_fmt(format_args!(
+            "{:?} ({}) [{}]",
+            self.string, self.length, self.span
+        ))
+    }
+}
+impl Debug for Events {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Events::Single(event) => f.write_fmt(format_args!("{:?}", event)),
+            Events::Multi(m) => f.write_fmt(format_args!(
+                "multi ({}) [{}]\n{:#?}",
+                m.length, m.span, m.events
+            )),
+            Events::Poly(p) => f.write_fmt(format_args!(
+                "multi ({}) [{}]\n{:#?}",
+                p.length, p.span, p.channels
+            )),
+        }
+        // f.debug_struct("Span").field("start", &self.start).field("end", &self.end).finish()
+    }
+}
 impl Default for Event {
     fn default() -> Self {
         Self {
@@ -304,7 +331,7 @@ pub struct Span {
     end: Fraction,
 }
 
-#[cfg(test)]
+// #[cfg(test)]
 impl Display for Span {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{:.3} -> {:.3}", self.start, self.end)
@@ -864,6 +891,15 @@ impl Span {
         self.end = self.start + outer_length * previous_length;
     }
 
+    fn transformed(&self, parent: &Span) -> Self {
+        let outer = parent.length();
+        let start = parent.start + self.start * outer;
+        Self {
+            start,
+            end: start + self.length() * outer,
+        }
+    }
+
     /// transforms the span to 0..1 based on an outer span
     /// assumes self is inside outer
     fn normalize(&mut self, outer: &Span) {
@@ -875,6 +911,13 @@ impl Span {
             self.start = Fraction::ZERO;
             self.end = Fraction::ZERO;
         }
+    }
+
+    fn reverse(&mut self, outer: &Span) {
+        let len = self.length();
+        let start = self.start - outer.start;
+        self.end = outer.end.sub(start);
+        self.start = self.end.sub(len);
     }
 
     fn whole_range(&self) -> std::ops::Range<u32> {
@@ -1030,7 +1073,7 @@ struct PolyEvents {
     channels: Vec<Events>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Events {
     Single(Event),
     Multi(MultiEvents),
@@ -1098,6 +1141,11 @@ impl Events {
         }
     }
 
+    fn with_length(mut self, length: Fraction) -> Self {
+        self.set_length(length);
+        self
+    }
+
     fn first(&self) -> Option<&Event> {
         match self {
             Events::Single(s) => Some(s),
@@ -1111,6 +1159,14 @@ impl Events {
             Events::Single(s) => s.span,
             Events::Multi(m) => m.span,
             Events::Poly(p) => p.span,
+        }
+    }
+
+    fn span_mut(&mut self) -> &mut Span {
+        match self {
+            Events::Single(s) => &mut s.span,
+            Events::Multi(m) => &mut m.span,
+            Events::Poly(p) => &mut p.span,
         }
     }
 
@@ -1168,19 +1224,40 @@ impl Events {
         }
     }
 
-    fn crop(&mut self, span: &Span, overlap: bool) {
-        self.filter_mut(&mut |e| {
-            let keep = if overlap {
-                span.overlaps(&e.span)
-            } else {
-                span.includes(&e.span)
-            };
+    fn crop_drop(&mut self, span: &Span, overlap: bool) -> bool {
+        let s = self.span_mut();
+        let keep = if overlap {
+            span.overlaps(s)
+        } else {
+            span.includes(s)
+        };
 
-            if keep {
-                e.span.crop(span);
+        if keep {
+            s.crop(span);
+            // self.set_length(length);
+        }
+        keep && s.length() > Fraction::ZERO
+    }
+
+    fn crop(&mut self, span: &Span, overlap: bool) -> bool {
+        match self {
+            Events::Single(_) => self.crop_drop(span, overlap),
+            Events::Multi(m) => {
+                m.events.retain_mut(|e| e.crop(span, overlap));
+                let empty = m.events.is_empty();
+                self.crop_drop(span, overlap) && !empty
             }
-            keep
-        });
+            Events::Poly(p) => {
+                p.channels.retain_mut(|e| e.crop(span, overlap));
+                let empty = p.channels.is_empty();
+                self.crop_drop(span, overlap) && !empty
+            }
+        }
+    }
+
+    fn cropped(mut self, span: &Span, overlap: bool) -> Self {
+        self.crop(span, overlap);
+        self
     }
 
     fn mutate_events<F>(&mut self, fun: &mut F)
@@ -1228,6 +1305,10 @@ impl Events {
             }
         }
     }
+    fn transformed(mut self, span: &Span) -> Self {
+        self.transform_spans(span);
+        self
+    }
 
     /// recursively transform the spans of events to 0..1 range
     fn normalize_spans(&mut self, span: &Span) {
@@ -1240,7 +1321,6 @@ impl Events {
                 for e in &mut m.events {
                     e.normalize_spans(&m.span);
                 }
-
                 m.span.normalize(span);
                 m.length = m.span.length();
             }
@@ -1252,6 +1332,11 @@ impl Events {
                 p.length = p.span.length();
             }
         }
+    }
+
+    fn normalized(mut self, span: &Span) -> Self {
+        self.normalize_spans(span);
+        self
     }
 
     fn into_flat_channels(self) -> Vec<Vec<Event>> {
@@ -1315,6 +1400,60 @@ impl Events {
     fn merge(channels: &mut [Vec<Event>]) {
         for events in channels.iter_mut() {
             Self::merge_holds(events);
+        }
+    }
+
+    fn reverse(&mut self, outer: &Span) {
+        match self {
+            Events::Single(Event { span, .. }) => {
+                span.reverse(outer);
+            }
+            Events::Multi(MultiEvents { span, events, .. }) => {
+                for e in events.iter_mut() {
+                    e.reverse(outer);
+                }
+                // span.reverse(outer);
+                events.reverse();
+            }
+            Events::Poly(PolyEvents { span, channels, .. }) => {
+                for e in channels.iter_mut() {
+                    e.reverse(outer);
+                }
+                // span.reverse(outer);
+            }
+        }
+    }
+    fn reversed(mut self, span: Option<Span>) -> Self {
+        if let Some(span) = span {
+            self.reverse(&span)
+        }
+        self
+    }
+
+    fn log(self, s: &str) -> Self {
+        println!("\n{s}");
+        self.print(0, (0, 0));
+        self
+    }
+
+    fn print(&self, depth: usize, (i, c): (usize, usize)) {
+        match self {
+            Events::Single(event) => {
+                println!(" {}│{:02}│ {:?}", "    ".repeat(depth), i, event);
+            }
+            Events::Multi(m) => {
+                println!(" {}[{}] {}", "    ".repeat(depth), m.events.len(), m.span);
+
+                for (i, e) in m.events.iter().enumerate() {
+                    e.print(depth + 1, (i, c));
+                }
+            }
+            Events::Poly(p) => {
+                println!(" {}/{}/ {}", "--".repeat(depth), p.channels.len(), p.span);
+                for (ci, e) in p.channels.iter().enumerate() {
+                    e.print(depth + 1, (i, c + ci));
+                }
+            }
         }
     }
 }
@@ -1433,11 +1572,11 @@ impl CycleParser {
                                 Constant::parse_integer(value.as_str())?,
                             )),
                             Rule::variable => {
-                                return Self::variable_target(pair, name, TargetKind::Index)
+                                return Self::variable_target(pair, name, TargetKind::Index);
                             }
                             _ => {
                                 return Err("error in grammar, unexpected rule for target index"
-                                    .to_string())
+                                    .to_string());
                             }
                         },
                         _ => match value.as_rule() {
@@ -1450,11 +1589,11 @@ impl CycleParser {
                                     pair,
                                     name,
                                     TargetKind::Named(Rc::from(name)),
-                                )
+                                );
                             }
                             _ => {
                                 return Err("error in grammar, unexpected rule for target float"
-                                    .to_string())
+                                    .to_string());
                             }
                         },
                     }
@@ -1835,77 +1974,6 @@ struct CycleState {
 }
 
 impl Cycle {
-    fn output_span(
-        step: &Step,
-        state: &mut CycleState,
-        span: &Span,
-        limit: usize,
-        overlap: bool,
-        vars: Option<&Vars>,
-    ) -> Result<Events, String> {
-        let range = span.whole_range();
-        let mut cycles = Vec::with_capacity(range.clone().count());
-        for cycle in range {
-            let span = Span::new(
-                Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)?,
-                Fraction::from_u32(cycle + 1).ok_or(OVERFLOW_ERROR)?,
-            );
-            let mut events = Self::output(step, state, cycle, limit, overlap, vars)?;
-            events.transform_spans(&span);
-            cycles.push(events)
-        }
-        let mut events = Events::Multi(MultiEvents {
-            span: *span,
-            length: span.length(),
-            events: cycles,
-        });
-        events.crop(span, overlap);
-        Ok(events)
-    }
-
-    fn output_multiplied(
-        step: &Step,
-        mult: Fraction,
-        state: &mut CycleState,
-        cycle: u32,
-        limit: usize,
-        overlap: bool,
-        vars: Option<&Vars>,
-    ) -> Result<Events, String> {
-        let span = Span::new(
-            Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)? * mult,
-            Fraction::from_u32(cycle + 1).ok_or(OVERFLOW_ERROR)? * mult,
-        );
-        let mut events = Self::output_span(step, state, &span, limit, overlap, vars)?;
-        events.normalize_spans(&span);
-        Ok(events)
-    }
-
-    fn step_length(
-        step: &Step,
-        state: &mut CycleState,
-        cycle: u32,
-        limit: usize,
-        overlap: bool,
-        vars: Option<&Vars>,
-    ) -> Result<Fraction, String> {
-        let length_mod = match step {
-            Step::Replicated(replicated) => Some(replicated.repeats.as_ref()),
-            Step::Weighted(weighted) => Some(weighted.weight.as_ref()),
-            _ => None,
-        };
-
-        if let Some(step) = length_mod {
-            let right_events = Self::output(step, state, cycle, limit, overlap, vars)?;
-            Ok(right_events
-                .first()
-                .and_then(|e| e.value.to_fraction())
-                .unwrap_or(Fraction::ONE))
-        } else {
-            Ok(Fraction::ONE)
-        }
-    }
-
     fn sub_length(
         step: &Step,
         state: &mut CycleState,
@@ -1914,47 +1982,47 @@ impl Cycle {
         overlap: bool,
         vars: Option<&Vars>,
     ) -> Result<Fraction, String> {
-        Ok(match step {
-            Step::Subdivision(sub) => {
-                let mut length = Fraction::ZERO;
-                let mut last_length = Fraction::ZERO;
-                for s in sub.steps.iter() {
-                    if !matches!(s, Step::Repeat) {
-                        last_length = Self::step_length(s, state, cycle, limit, overlap, vars)?;
-                    }
-                    length += last_length;
-                }
-                length
-            }
-            _ => Fraction::ONE,
-        })
+        match step {
+            Step::Subdivision(sub) => sub
+                .steps
+                .iter()
+                .try_fold((Fraction::ZERO, Fraction::ZERO), |(length, last), step| {
+                    let last = match step {
+                        Step::Repeat => last,
+                        s => match s {
+                            Step::Replicated(r) => Some(r.repeats.as_ref()),
+                            Step::Weighted(w) => Some(w.weight.as_ref()),
+                            _ => None,
+                        }
+                        .map(|step| {
+                            Self::output(step, state, cycle, limit, overlap, vars)
+                                .map(|out| out.first().and_then(|e| e.value.to_fraction()))
+                        })
+                        .transpose()?
+                        .flatten()
+                        .unwrap_or(Fraction::ONE),
+                    };
+                    Ok((length + last, last))
+                })
+                .map(|t| t.0),
+            _ => Ok(Fraction::ONE),
+        }
     }
 
     // helper to calculate the right multiplier for polymeter and speed expressions
     fn step_multiplier(op: &SpeedOp, value: &Constant) -> Fraction {
         match op {
-            SpeedOp::Fast() => value.to_fraction().unwrap_or(Fraction::ZERO),
-            SpeedOp::Slow() => value
-                .to_float()
-                .and_then(|div| {
-                    if div != 0.0 {
-                        Fraction::from_f64(1.0 / div)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(Fraction::ZERO),
+            SpeedOp::Fast() => value.to_fraction(),
+            SpeedOp::Slow() => value.to_float().and_then(|div| {
+                (!div.is_zero())
+                    .then_some(Fraction::from_f64(1.0 / div))
+                    .flatten()
+            }),
             SpeedOp::Fit(outer) => value
                 .to_fraction()
-                .and_then(|inner| {
-                    if *outer != Fraction::ZERO {
-                        Some(inner / outer)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(Fraction::ZERO),
+                .and_then(|inner| (!outer.is_zero()).then_some(inner / outer)),
         }
+        .unwrap_or(Fraction::ZERO)
     }
 
     // overlay two lists of events and apply the targets from the second to the first
@@ -2060,6 +2128,38 @@ impl Cycle {
         }
     }
 
+    fn scaled_span(cycle: u32, mult: Fraction) -> Result<Span, String> {
+        let a = Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)? * mult;
+        let b = a + mult;
+        Ok(Span::new(a, b))
+    }
+
+    fn output_span(
+        step: &Step,
+        state: &mut CycleState,
+        span: &Span,
+        limit: usize,
+        overlap: bool,
+        vars: Option<&Vars>,
+    ) -> Result<Events, String> {
+        Ok(Events::Multi(MultiEvents {
+            span: *span,
+            length: span.length(),
+            events: span
+                .whole_range()
+                .map(|cycle| {
+                    let span = Span::new(
+                        Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)?,
+                        Fraction::from_u32(cycle + 1).ok_or(OVERFLOW_ERROR)?,
+                    );
+
+                    Ok(Self::output(step, state, cycle, limit, overlap, vars)?.transformed(&span))
+                })
+                .collect::<Result<Vec<Events>, String>>()?,
+        })
+        .cropped(span, true))
+    }
+
     // output a multiplied pattern expression with support for patterns on the right side
     #[allow(clippy::too_many_arguments)]
     fn output_with_speed(
@@ -2076,37 +2176,39 @@ impl Cycle {
             // multiply with single values to avoid generating events
             Step::Single(single) => {
                 // apply multiplier
-                let multiplier = Self::step_multiplier(op, &single.value);
-                Ok(Self::output_multiplied(
-                    step, multiplier, state, cycle, limit, overlap, vars,
-                )?)
+                let mult = Self::step_multiplier(op, &single.value);
+                let span = Self::scaled_span(cycle, mult)?;
+                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
+                    .normalized(&span)
+                    .reversed(mult.is_negative().then_some(Span::default())))
             }
             _ => {
-                // generate and flatten the events for the right side of the expression
-                let mut events = Self::output(mult, state, cycle, limit, overlap, vars)?;
-                events.transform_spans(&Span::default());
-                let length = events.get_length();
-                let span = events.get_span();
-                let channels = events.into_flat_channels();
-
-                // extract a float to use as mult from each event and output the step with it
-                let mut channel_events: Vec<Events> = Vec::with_capacity(channels.len());
-                for channel in channels.into_iter() {
-                    let mut multi_events: Vec<Events> = Vec::with_capacity(channel.len());
-                    for event in channel {
-                        let multiplier = Self::step_multiplier(op, &event.value);
-                        let mut partial_events = Self::output_multiplied(
-                            step, multiplier, state, cycle, limit, overlap, vars,
-                        )?;
-                        // crop to each span of the resulting multipliers and concat
-                        partial_events.crop(&event.span, overlap);
-                        multi_events.push(partial_events);
-                    }
-                    channel_events.push(Events::multi(multi_events, length, span));
-                }
+                // output mult events from the right-side step
+                let channels = Self::output(mult, state, cycle, limit, overlap, vars)?
+                    .transformed(&Span::default())
+                    .into_flat_channels()
+                    .into_iter()
+                    .map(|channel| {
+                        let events = channel
+                            .into_iter()
+                            .map(|event| {
+                                // output the left-side with each mult a crop it
+                                // by the right event's span
+                                let mult = Self::step_multiplier(op, &event.value);
+                                let span = Self::scaled_span(cycle, mult.abs())?;
+                                let crop_window = &event.span.transformed(&span);
+                                Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
+                                    .cropped(crop_window, true)
+                                    .reversed(mult.is_negative().then_some(*crop_window))
+                                    .normalized(&span))
+                            })
+                            .collect::<Result<Vec<_>, String>>()?;
+                        Ok(Events::multi(events, Fraction::ONE, Span::default()))
+                    })
+                    .collect::<Result<Vec<Events>, String>>()?;
 
                 // put all the resulting events back together
-                Ok(Events::poly(channel_events, length, span))
+                Ok(Events::poly(channels, Fraction::ONE, Span::default()))
             }
         }
     }
@@ -2121,17 +2223,12 @@ impl Cycle {
         vars: Option<&Vars>,
     ) -> Result<Events, String> {
         let events = match step {
-            Step::Var(name) => {
-                if let Some(vars) = vars {
-                    if let Some(step) = vars.get(name) {
-                        Self::output(step, state, cycle, limit, overlap, Some(vars))?
-                    } else {
-                        Events::named(name)
-                    }
-                } else {
-                    Events::named(name)
-                }
-            }
+            Step::Var(name) => vars
+                .and_then(|vars| {
+                    vars.get(name)
+                        .map(|step| Self::output(step, state, cycle, limit, overlap, Some(vars)))
+                })
+                .unwrap_or(Ok(Events::named(name)))?,
             Step::Single(s) => {
                 state.events += 1;
                 if state.events > limit {
@@ -2152,18 +2249,16 @@ impl Cycle {
                 if sd.steps.is_empty() {
                     Events::empty()
                 } else {
-                    let mut events: Vec<Events> = Vec::with_capacity(sd.steps.len());
-                    for s in &sd.steps {
-                        events.push(if matches!(s, Step::Repeat) {
-                            if let Some(last) = events.last() {
-                                last.clone()
-                            } else {
-                                Events::empty()
-                            }
-                        } else {
-                            Self::output(s, state, cycle, limit, overlap, vars)?
-                        })
-                    }
+                    let mut events = sd.steps.iter().try_fold(
+                        vec![],
+                        |mut ls: Vec<Events>, s| -> Result<Vec<Events>, String> {
+                            ls.push(match (s, ls.last()) {
+                                (Step::Repeat, last) => last.cloned().unwrap_or(Events::empty()),
+                                _ => Self::output(s, state, cycle, limit, overlap, vars)?,
+                            });
+                            Ok(ls)
+                        },
+                    )?;
 
                     Events::subdivide_lengths(&mut events);
                     Events::multi(events, Fraction::ONE, Span::default())
@@ -2175,10 +2270,8 @@ impl Cycle {
                     .and_then(|e| e.value.to_fraction())
                     .unwrap_or(Fraction::ONE);
 
-                let mut events =
-                    Self::output(we.step.as_ref(), state, cycle, limit, overlap, vars)?;
-                events.set_length(weight);
-                events
+                Self::output(we.step.as_ref(), state, cycle, limit, overlap, vars)?
+                    .with_length(weight)
             }
             Step::Replicated(we) => {
                 let repeats =
@@ -2204,9 +2297,8 @@ impl Cycle {
                     })),
                 });
 
-                let mut events = Self::output(&step, state, cycle, limit, overlap, vars)?;
-                events.set_length(Fraction::from_f64(repeats).unwrap_or(Fraction::ONE));
-                events
+                Self::output(&step, state, cycle, limit, overlap, vars)?
+                    .with_length(Fraction::from_f64(repeats).unwrap_or(Fraction::ONE))
             }
             Step::Choices(cs) => {
                 let choice = state.rng.random_range(0..cs.choices.len());
@@ -2214,22 +2306,21 @@ impl Cycle {
             }
             Step::Polymeter(pm) => {
                 if let Some(count) = &pm.count {
-                    let mut channels = vec![];
-                    for sub in pm.stack.iter() {
-                        let length = Self::sub_length(sub, state, cycle, limit, overlap, vars)?;
-                        let events = Self::output_with_speed(
-                            sub,
-                            &SpeedOp::Fit(length),
-                            count,
-                            state,
-                            cycle,
-                            limit,
-                            overlap,
-                            vars,
-                        )?;
-                        channels.push(events)
-                    }
-                    Events::poly(channels, Fraction::ONE, Span::default())
+                    Events::poly(
+                        pm.stack
+                            .iter()
+                            .map(|sub| {
+                                let op = &SpeedOp::Fit(Self::sub_length(
+                                    sub, state, cycle, limit, overlap, vars,
+                                )?);
+                                Self::output_with_speed(
+                                    sub, op, count, state, cycle, limit, overlap, vars,
+                                )
+                            })
+                            .collect::<Result<_, _>>()?,
+                        Fraction::ONE,
+                        Span::default(),
+                    )
                 } else {
                     let Some(first) = pm.stack.first() else {
                         return Ok(Events::empty());
@@ -2240,39 +2331,35 @@ impl Cycle {
                         Constant::Float((first_length).to_f64().unwrap_or_default()),
                         None,
                     );
-                    let mut channels = Vec::with_capacity(pm.stack.len());
-                    for (i, sub) in pm.stack.iter().enumerate() {
-                        let length = if i == 0 {
-                            first_length
-                        } else {
-                            Self::sub_length(sub, state, cycle, limit, overlap, vars)?
-                        };
-                        let events = Self::output_with_speed(
-                            sub,
-                            &SpeedOp::Fit(length),
-                            &mult,
-                            state,
-                            cycle,
-                            limit,
-                            overlap,
-                            vars,
-                        )?;
-                        channels.push(events)
-                    }
-                    Events::poly(channels, Fraction::ONE, Span::default())
+
+                    Events::poly(
+                        pm.stack
+                            .iter()
+                            .enumerate()
+                            .map(|(i, sub)| {
+                                let op = &SpeedOp::Fit(if i == 0 {
+                                    first_length
+                                } else {
+                                    Self::sub_length(sub, state, cycle, limit, overlap, vars)?
+                                });
+                                Self::output_with_speed(
+                                    sub, op, &mult, state, cycle, limit, overlap, vars,
+                                )
+                            })
+                            .collect::<Result<_, _>>()?,
+                        Fraction::ONE,
+                        Span::default(),
+                    )
                 }
             }
-            Step::Stack(st) => {
-                if st.stack.is_empty() {
-                    Events::empty()
-                } else {
-                    let mut channels = Vec::with_capacity(st.stack.len());
-                    for s in &st.stack {
-                        channels.push(Self::output(s, state, cycle, limit, overlap, vars)?)
-                    }
-                    Events::poly(channels, Fraction::ONE, Span::default())
-                }
-            }
+            Step::Stack(st) => Events::poly(
+                st.stack
+                    .iter()
+                    .map(|s| Self::output(s, state, cycle, limit, overlap, vars))
+                    .collect::<Result<_, _>>()?,
+                Fraction::ONE,
+                Span::default(),
+            ),
             Step::Degrade(d) => {
                 let chance = Self::output(d.chance.as_ref(), state, cycle, limit, overlap, vars)?
                     .first()
@@ -2291,29 +2378,22 @@ impl Cycle {
             }
             Step::Targeted(e) => Self::output_with_target(e, state, cycle, limit, overlap, vars)?,
             Step::SpeedExpression(e) => Self::output_with_speed(
-                e.step.as_ref(),
-                &e.op,
-                e.mult.as_ref(),
-                state,
-                cycle,
-                limit,
-                overlap,
-                vars,
+                &e.step, &e.op, &e.mult, state, cycle, limit, overlap, vars,
             )?,
             Step::Bjorklund(b) => {
                 let mut events = vec![];
 
-                let steps = Self::output(b.steps.as_ref(), state, cycle, limit, overlap, vars)?
+                let steps = Self::output(&b.steps, state, cycle, limit, overlap, vars)?
                     .first()
                     .and_then(|e| e.value.to_integer())
                     .unwrap_or(0);
-                let pulses = Self::output(b.pulses.as_ref(), state, cycle, limit, overlap, vars)?
+                let pulses = Self::output(&b.pulses, state, cycle, limit, overlap, vars)?
                     .first()
                     .and_then(|e| e.value.to_integer())
                     .unwrap_or(0);
                 let rotation = {
                     if let Some(r) = &b.rotation {
-                        Self::output(r.as_ref(), state, cycle, limit, overlap, vars)?
+                        Self::output(r, state, cycle, limit, overlap, vars)?
                             .first()
                             .and_then(|e| e.value.to_integer())
                             .unwrap_or(0)
@@ -2324,7 +2404,7 @@ impl Cycle {
 
                 // TODO support something other than Step::Single as the right hand side
                 events.reserve(pulses as usize);
-                let out = Self::output(b.left.as_ref(), state, cycle, limit, overlap, vars)?;
+                let out = Self::output(&b.left, state, cycle, limit, overlap, vars)?;
                 for pulse in euclidean(steps.max(0) as u32, pulses.max(0) as u32, rotation) {
                     if pulse {
                         events.push(out.clone())

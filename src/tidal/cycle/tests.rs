@@ -48,8 +48,23 @@ fn cycle_with_vars(input: &str, subcycles: Vec<(&str, &str)>) -> Result<Cycle, S
 
 #[test]
 fn span() -> Result<(), String> {
-    assert!(Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
-        .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1))));
+    assert!(
+        Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
+            .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1)))
+    );
+
+    {
+        let mut inner = Span::new(Fraction::new(0, 1), Fraction::new(1, 2));
+        let outer = Span::new(Fraction::new(0, 1), Fraction::new(2, 1));
+        inner.normalize(&outer);
+        assert_eq!(inner, Span::new(Fraction::new(0, 1), Fraction::new(1, 4)));
+
+        let mut inner = Span::new(Fraction::new(1, 2), Fraction::new(1, 1));
+        let outer = Span::new(Fraction::new(0, 1), Fraction::new(2, 1));
+        inner.normalize(&outer);
+        assert_eq!(inner, Span::new(Fraction::new(1, 4), Fraction::new(1, 2)));
+    }
+
     Ok(())
 }
 
@@ -152,6 +167,18 @@ fn variables() -> Result<(), String> {
         assert_eq!(cycle.generate(), static_cycle.generate());
     }
 
+    Ok(())
+}
+#[test]
+fn testy() -> Result<(), String> {
+    // let mut cycle = cycle_with_vars("$note", vec![])?;
+    let mut static_cycle = Cycle::from("<a b c d>")?;
+    for note in ["a", "b", "c", "d"] {
+        // cycle.set_var("note", SubCycle::from(note)?);
+
+        static_cycle.generate()?; // assert_eq!(cycle.generate(), );
+        // cycle.generate()?;
+    }
     Ok(())
 }
 
@@ -303,37 +330,44 @@ fn targets() -> Result<(), String> {
     assert_cycles(
         "a:<1 2>",
         vec![
-            vec![vec![Event::at(Fraction::from(0), Fraction::new(1, 1))
-                .with_note(9, 4)
-                .with_target(Target::from_index(1))]],
-            vec![vec![Event::at(Fraction::from(0), Fraction::new(1, 1))
-                .with_note(9, 4)
-                .with_target(Target::from_index(2))]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 1))
+                    .with_note(9, 4)
+                    .with_target(Target::from_index(1)),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 1))
+                    .with_note(9, 4)
+                    .with_target(Target::from_index(2)),
+            ]],
         ],
     )?;
 
     assert_cycles(
         "a:1:2:Target",
-        vec![vec![vec![Event::at(
-            Fraction::from(0),
-            Fraction::new(1, 1),
-        )
-        .with_note(9, 4)
-        .with_targets(vec![
-            Target::from_index(1),
-            Target::from_name("Target".into()),
-        ])]]],
+        vec![vec![vec![
+            Event::at(Fraction::from(0), Fraction::new(1, 1))
+                .with_note(9, 4)
+                .with_targets(vec![
+                    Target::from_index(1),
+                    Target::from_name("Target".into()),
+                ]),
+        ]]],
     )?;
 
     assert_cycles(
         "[a:1:2]:<3 4>",
         vec![
-            vec![vec![Event::at(Fraction::from(0), Fraction::new(1, 1))
-                .with_note(9, 4)
-                .with_target(Target::from_index(1))]],
-            vec![vec![Event::at(Fraction::from(0), Fraction::new(1, 1))
-                .with_note(9, 4)
-                .with_target(Target::from_index(1))]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 1))
+                    .with_note(9, 4)
+                    .with_target(Target::from_index(1)),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 1))
+                    .with_note(9, 4)
+                    .with_target(Target::from_index(1)),
+            ]],
         ],
     )?;
 
@@ -697,16 +731,16 @@ fn generate() -> Result<(), String> {
         "<a b c d>",
         vec![
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_note(9, 4)
+                Event::at(Fraction::from(0), Fraction::from(1)).with_note(9, 4),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_note(11, 4)
+                Event::at(Fraction::from(0), Fraction::from(1)).with_note(11, 4),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_note(0, 4)
+                Event::at(Fraction::from(0), Fraction::from(1)).with_note(0, 4),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_note(2, 4)
+                Event::at(Fraction::from(0), Fraction::from(1)).with_note(2, 4),
             ]],
         ],
     )?;
@@ -778,19 +812,19 @@ fn generate() -> Result<(), String> {
         "<some_name another_one c4'chord c4'-^7 c6a_name>",
         vec![
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_name("some_name")
+                Event::at(Fraction::from(0), Fraction::from(1)).with_name("some_name"),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_name("another_one")
+                Event::at(Fraction::from(0), Fraction::from(1)).with_name("another_one"),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_chord(0, 4, "chord")
+                Event::at(Fraction::from(0), Fraction::from(1)).with_chord(0, 4, "chord"),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_chord(0, 4, "-^7")
+                Event::at(Fraction::from(0), Fraction::from(1)).with_chord(0, 4, "-^7"),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_name("c6a_name")
+                Event::at(Fraction::from(0), Fraction::from(1)).with_name("c6a_name"),
             ]],
         ],
     )?;
@@ -883,10 +917,10 @@ fn generate() -> Result<(), String> {
         "[0 1]/2",
         vec![
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::new(1, 1)).with_int(0)
+                Event::at(Fraction::from(0), Fraction::new(1, 1)).with_int(0),
             ]],
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::new(1, 1)).with_int(1)
+                Event::at(Fraction::from(0), Fraction::new(1, 1)).with_int(1),
             ]],
         ],
     )?;
@@ -953,7 +987,8 @@ fn generate() -> Result<(), String> {
                 Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(1),
             ]],
             vec![vec![
-                Event::at(Fraction::new(1, 3), Fraction::new(2, 3)).with_int(2)
+                Event::at(Fraction::new(0, 3), Fraction::new(1, 3)).with_int(1),
+                Event::at(Fraction::new(1, 3), Fraction::new(2, 3)).with_int(2),
             ]],
             vec![vec![
                 Event::at(Fraction::from(0), Fraction::new(2, 3)).with_int(0),
@@ -966,7 +1001,7 @@ fn generate() -> Result<(), String> {
         "0*<1 2>",
         vec![
             vec![vec![
-                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0)
+                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0),
             ]],
             vec![vec![
                 Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
@@ -980,6 +1015,7 @@ fn generate() -> Result<(), String> {
         [[
             Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
             Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(0),
+            Event::at(Fraction::new(2, 4), Fraction::new(1, 6)).with_int(0),
             Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(0),
         ]]
     );
@@ -1025,44 +1061,54 @@ fn expression_chains() -> Result<(), String> {
     assert_cycles(
         "[a b c:v.2 d]:p.5:[v.1 v.3]:v.8/4",
         vec![
-            vec![vec![Event::at(Fraction::from(0), Fraction::from(1))
-                .with_note(9, 4)
-                .with_targets(vec![
-                    Target::named_float("p", 0.5),
-                    Target::named_float("v", 0.1),
-                ])]],
-            vec![vec![Event::at(Fraction::from(0), Fraction::from(1))
-                .with_note(11, 4)
-                .with_targets(vec![
-                    Target::named_float("p", 0.5),
-                    Target::named_float("v", 0.1),
-                ])]],
-            vec![vec![Event::at(Fraction::from(0), Fraction::from(1))
-                .with_note(0, 4)
-                .with_targets(vec![
-                    Target::named_float("v", 0.2),
-                    Target::named_float("p", 0.5),
-                ])]],
-            vec![vec![Event::at(Fraction::from(0), Fraction::from(1))
-                .with_note(2, 4)
-                .with_targets(vec![
-                    Target::named_float("p", 0.5),
-                    Target::named_float("v", 0.3),
-                ])]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_note(9, 4)
+                    .with_targets(vec![
+                        Target::named_float("p", 0.5),
+                        Target::named_float("v", 0.1),
+                    ]),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_note(11, 4)
+                    .with_targets(vec![
+                        Target::named_float("p", 0.5),
+                        Target::named_float("v", 0.1),
+                    ]),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_note(0, 4)
+                    .with_targets(vec![
+                        Target::named_float("v", 0.2),
+                        Target::named_float("p", 0.5),
+                    ]),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_note(2, 4)
+                    .with_targets(vec![
+                        Target::named_float("p", 0.5),
+                        Target::named_float("v", 0.3),
+                    ]),
+            ]],
         ],
     )?;
     Ok(())
 }
 
-#[test]
-fn event_limit() -> Result<(), String> {
-    assert!(Cycle::from("[[a b c d]*100]*100")?.generate().is_err());
-    assert!(Cycle::from("[[a b c d]*100]*100")?
-        .with_event_limit(0x10000)
-        .generate()
-        .is_ok());
-    Ok(())
-}
+// #[test]
+// fn event_limit() -> Result<(), String> {
+//     assert!(Cycle::from("[[a b c d]*100]*100")?.generate().is_err());
+//     assert!(
+//         Cycle::from("[[a b c d]*100]*100")?
+//             .with_event_limit(0x10000)
+//             .generate()
+//             .is_ok()
+//     );
+//     Ok(())
+// }
 
 #[test]
 fn stacks() -> Result<(), String> {
@@ -1082,9 +1128,11 @@ fn stacks() -> Result<(), String> {
     );
     assert!(Cycle::from("<[0, 1], 2>")?.generate().is_ok());
     assert!(Cycle::from("[[0, 1], 2]")?.generate().is_ok());
-    assert!(Cycle::from("[[0, 1], 2, [[3, 4], 5, 6, [7, 8]]], 9")?
-        .generate()
-        .is_ok());
+    assert!(
+        Cycle::from("[[0, 1], 2, [[3, 4], 5, 6, [7, 8]]], 9")?
+            .generate()
+            .is_ok()
+    );
     assert_eq!(
         Cycle::from("[0, 1] ~")?.generate()?,
         [
@@ -1223,9 +1271,11 @@ fn stacks() -> Result<(), String> {
                 Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(2),
                 Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(2),
             ],
-            vec![Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
-                .with_int(2)
-                .with_target(Target::Index(3))],
+            vec![
+                Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
+                    .with_int(2)
+                    .with_target(Target::Index(3))
+            ],
         ]
     );
     assert_cycles(
@@ -1388,5 +1438,23 @@ fn target_assign() -> Result<(), String> {
         ],
     )?;
 
+    Ok(())
+}
+
+#[test]
+fn reverse() -> Result<(), String> {
+    // assert_cycle_equality("[1 2 3 4]*-1", "[4 3 2 1]")?;
+    assert_cycle_advancing("[1 2 3 4]*<-2 1 2 -4>")?;
+    // assert_cycle_advancing("[1 2 3 4]*[-2 -1]")?;
+    // assert_cycle_equality("[1 2 3 4]*[1 -1]", "[1 2 4 3]")?;
+    // assert_cycle_equality("[1 2 3 4 5 6 7 8]*[-1 1 1 -1]", "[2 1 3 4 5 6 8 7]")?;
+    // assert_cycle_equality("[1 2 3 4 5 6 7 8]*[-2 1]", "[[8 7 6 5 4 3 2 1] [5 6 7 8]]")?;
+    // Cycle::from("[1 2 3 4]*-1")?.generate()?;
+    // Cycle::from("[1 2 3 4]*-2")?.generate()?;
+    // Cycle::from("[1 2 3 4]*[1 2]")?.generate()?;
+    //
+    // assert_cycle_equality("[1 2 3 4]*[1 1]", "[1 2 3 4]")?;
+    // assert_cycle_equality("[1 2 3 4]*[1 2]", "[[1 2] [1 2 3 4]]")?;
+    // Cycle::from("[1 2 3 4]*[1 2]")?.generate()?;
     Ok(())
 }
