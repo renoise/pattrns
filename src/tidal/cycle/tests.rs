@@ -988,6 +988,28 @@ fn generate() -> Result<(), String> {
         ],
     )?;
 
+    assert_cycles(
+        "0/3",
+        vec![
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_int(0)
+                    .with_hold(),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_int(0)
+                    .with_hold(),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0),
+            ]],
+        ],
+    )?;
+
     assert_eq!(
         Cycle::from("0*[4 3]")?.generate()?,
         [[
