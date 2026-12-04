@@ -1695,21 +1695,11 @@ impl Cycle {
         Ok(events)
     }
 
-    fn output_multiplied(
-        step: &Step,
-        state: &mut CycleState,
-        cycle: u32,
-        mult: Fraction,
-        limit: usize,
-        overlap: bool,
-    ) -> Result<Events, String> {
-        let span = Span::new(
+    fn multi_span(cycle: u32, mult: Fraction) -> Result<Span, String> {
+        Ok(Span::new(
             Fraction::from_u32(cycle).ok_or(OVERFLOW_ERROR)? * mult,
             Fraction::from_u32(cycle + 1).ok_or(OVERFLOW_ERROR)? * mult,
-        );
-        let mut events = Self::output_span(step, state, &span, limit, overlap)?;
-        events.normalize_spans(&span);
-        Ok(events)
+        ))
     }
 
     // helper to calculate the right multiplier for polymeter and speed expressions
@@ -1863,10 +1853,10 @@ impl Cycle {
             // multiply with single values to avoid generating events
             Step::Single(single) => {
                 // apply multiplier
-                let multiplier = Self::step_multiplier(step, &single.value);
-                Ok(Self::output_multiplied(
-                    left, state, cycle, multiplier, limit, overlap,
-                )?)
+                let span = Self::multi_span(cycle, Self::step_multiplier(step, &single.value))?;
+                let mut events = Self::output_span(left, state, &span, limit, overlap)?;
+                events.normalize_spans(&span);
+                Ok(events)
             }
             _ => {
                 // generate and flatten the events for the right side of the expression
@@ -1879,12 +1869,18 @@ impl Cycle {
                     let mut multi_events: Vec<Events> = Vec::with_capacity(channel.len());
                     for event in channel {
                         // apply multiplier
-                        let multiplier = Self::step_multiplier(step, &event.value);
-                        let mut partial_events = Self::output_multiplied(
-                            left, state, cycle, multiplier, limit, overlap,
-                        )?;
+                        let span =
+                            Self::multi_span(cycle, Self::step_multiplier(step, &event.value))?;
+                        let mut partial_events =
+                            Self::output_span(left, state, &span, limit, overlap)?;
+                        let event_span = {
+                            let mut s = event.span;
+                            s.transform(&span);
+                            s
+                        };
                         // crop and push to multi events
-                        partial_events.crop(&event.span, overlap);
+                        partial_events.crop(&event_span, overlap);
+                        partial_events.normalize_spans(&span);
                         multi_events.push(partial_events);
                     }
                     channel_events.push(Events::Multi(MultiEvents {
@@ -2926,6 +2922,9 @@ mod test {
                 ]],
             ],
         )?;
+
+        assert_cycle_equality("[a b c d]*[1 2]", "[[a b] [a b c d]]")?;
+        assert_cycle_equality("[a b c d]*[1 2 1 4]", "[a [c d] c [a b c d]]")?;
 
         // TODO test random outputs // parse_with_debug("[a b c d]?0.5");
 
