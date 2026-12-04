@@ -1,6 +1,6 @@
 # Parameters
 
-Pattern [`parameters`](../API/pattern.md#parameter) allow user controlled parameter values to be injected into a pattern. This allows you to write more flexible patterns that can be used as templates or to automate functions within the pattern.
+Pattern [`parameters`](../API/parameter.md) allow user controlled parameter values to be injected into a pattern. This allows you to write more flexible patterns that can be used as templates or to automate functions within the pattern.
 
 Input parameters can be accessed in dynamic `pulse`, `gate`, `event` or `cycle` function [`contexts`](../API/pattern.md#EventContext).
 
@@ -8,10 +8,10 @@ Input parameters can be accessed in dynamic `pulse`, `gate`, `event` or `cycle` 
 
 Currenty available parameter types are:
 
-- boolean - on/off switches - [`parameter.boolean`](../API/parameter.md#boolean)
-- integer - integer value ranges - [`parameter.integer`](../API/parameter.md#integer)
-- number - real number value ranges -[`parameter.number`](../API/parameter.md#number)
-- string - enumeration value sets - [`parameter.enum`](../API/parameter.md#enum)
+- boolean - on/off switches - [`parameter.boolean`](../API/parameter.md#Parameter.boolean)
+- integer - integer value ranges - [`parameter.integer`](../API/parameter.md#Parameter.integer)
+- number - real number value ranges -[`parameter.number`](../API/parameter.md#Parameter.number)
+- string - enumeration value sets - [`parameter.enum`](../API/parameter.md#Parameter.enum)
 
 ## Parameter access
  

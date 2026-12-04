@@ -44,7 +44,7 @@ To create a chords from a note string, append a `'` character to the key and spe
 
 » `event = "d#4'maj"` *d#4 major chord*
 
-See [chord Lua API](../API/chord.md#ChordName) for a list of all supported modes.
+See [chord Lua API](../API/chord.md#global.ChordName) for a list of all supported modes.
 
 Just like regular notes, additional note properties can be added to the chord string as well.
 
@@ -99,7 +99,7 @@ Scale objects can be created from a note key and mode name, or custom intervals.
 
 #### Common Scales
 
-See [scale Lua API](../API/scale.md#ScaleMode) for a list of all supported modes.
+See [scale Lua API](../API/scale.md#global.ScaleMode) for a list of all supported modes.
 
 #### Custom Scales
 

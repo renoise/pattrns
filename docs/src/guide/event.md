@@ -1,6 +1,6 @@
 # Event 
 
-A pattern's [`event`](../API/pattern.md#event) defines which events should be played for incoming pulse values. Just like the pulse, it can be made up of a static list of events or it can be a dynamic generator - a Lua function. 
+A pattern's [`event`](../API/pattern.md#PatternOptions.event) defines which events should be played for incoming pulse values. Just like the pulse, it can be made up of a static list of events or it can be a dynamic generator - a Lua function. 
 
 In addition to dynamic Lua functions, you can also use a tidal [cycle](./cycles.md) as event emitter.
 
