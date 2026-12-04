@@ -241,6 +241,9 @@ impl ScriptedCycleEmitter {
                 self.channel_steps.resize(channel_index + 1, 0);
             }
             for event in channel_events.into_iter() {
+                if event.is_hold() {
+                    continue;
+                }
                 // increase step counter
                 let channel_step = self.channel_steps[channel_index];
                 self.channel_steps[channel_index] += 1;
