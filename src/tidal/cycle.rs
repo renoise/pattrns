@@ -197,7 +197,8 @@ impl Cycle {
         )?;
         self.state.iteration += 1;
         events.transform_spans(&Span::default());
-        let channels = events.into_flat_channels();
+        let mut channels = events.into_flat_channels();
+        Events::fill_rests(&mut channels);
 
         #[cfg(test)]
         {
@@ -208,7 +209,7 @@ impl Cycle {
                     println!(" /{}", ci);
                 }
                 for (i, event) in channel.iter().enumerate() {
-                    println!("  │{:02}│ {}", i, event);
+                    println!("  │{:02}│ {} {}", i, event, event.hold);
                 }
             }
         }
@@ -236,6 +237,7 @@ pub struct Event {
     pub value: Constant,
     pub string: Rc<str>,
     pub targets: Vec<Target>,
+    pub hold: bool,
 }
 
 impl Event {
@@ -269,9 +271,19 @@ impl Event {
         &self.targets
     }
 
+    pub fn is_hold(&self) -> bool {
+        self.hold
+    }
+
     fn extend(&mut self, next: &Event) {
         self.length += next.length;
         self.span.end = next.span.end
+    }
+
+    fn with_span(mut self, start: Fraction, end: Fraction) -> Self {
+        self.span = Span::new(start, end);
+        self.length = self.span.length();
+        self
     }
 }
 
@@ -291,6 +303,7 @@ impl Default for Event {
             value: Constant::default(),
             string: Rc::from("~"),
             targets: vec![],
+            hold: false,
         }
     }
 }
@@ -488,6 +501,7 @@ impl Events {
             string: Rc::from("~"),
             value: Constant::Rest,
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -498,6 +512,7 @@ impl Events {
             string: Rc::from(name),
             value: Constant::Name(Rc::from(name)),
             targets: vec![],
+            hold: false,
         })
     }
 
@@ -535,6 +550,14 @@ impl Events {
             Events::Single(s) => Some(s),
             Events::Multi(m) => m.events.first().and_then(Self::first),
             Events::Poly(p) => p.channels.first().and_then(Self::first),
+        }
+    }
+
+    fn span(&self) -> &Span {
+        match self {
+            Events::Single(s) => &s.span,
+            Events::Multi(m) => &m.span,
+            Events::Poly(p) => &p.span,
         }
     }
 
@@ -715,6 +738,39 @@ impl Events {
                 }
             }
             *events = result
+        }
+    }
+    // fills rests into gaps inside channels above the first
+    fn fill_rests(channels: &mut [Vec<Event>]) {
+        if channels.len() > 1 {
+            for channel in channels.iter_mut() {
+                if channel.is_empty() {
+                    channel.push(Event::default());
+                    continue;
+                }
+
+                let len = channel.len();
+                let old = std::mem::take(channel);
+                let new = Vec::with_capacity(len);
+
+                *channel = old.into_iter().fold(new, |mut cs, e| {
+                    if let Some(last) = cs.last() {
+                        if last.span.end != e.span.start {
+                            cs.push(Event::default().with_span(last.span.end, e.span.start))
+                        }
+                    } else if e.span.start != Fraction::ZERO {
+                        cs.push(Event::default().with_span(Fraction::ZERO, e.span.start))
+                    }
+                    cs.push(e);
+                    cs
+                });
+
+                if let Some(last) = channel.last() {
+                    if last.span.end != Fraction::ONE {
+                        channel.push(Event::default().with_span(last.span.end, Fraction::ONE))
+                    }
+                }
+            }
         }
     }
 
@@ -1009,6 +1065,7 @@ impl Cycle {
                     string: Rc::clone(&s.string),
                     value: s.value.clone(),
                     targets: vec![],
+                    hold: false,
                 })
             }
             Step::Subdivision(sd) => {

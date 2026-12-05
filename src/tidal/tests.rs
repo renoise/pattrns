@@ -54,10 +54,13 @@ impl Event {
                 start,
                 end: start + length,
             },
-            string: Rc::from("~"),
-            value: Constant::Rest,
-            targets: vec![],
+            ..Self::default()
         }
+    }
+
+    fn with_hold(mut self) -> Self {
+        self.hold = true;
+        self
     }
 
     fn with_note(&self, note: u8, octave: u8) -> Self {
@@ -488,6 +491,7 @@ fn targets() -> Result<(), String> {
                 Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(4),
             ],
             vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 2)),
                 Event::at(Fraction::new(1, 2), Fraction::new(1, 4))
                     .with_int(5)
                     .with_target(Target::from_index(42)),
@@ -1046,7 +1050,9 @@ fn generate() -> Result<(), String> {
                 Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(1),
             ]],
             vec![vec![
-                Event::at(Fraction::new(0, 3), Fraction::new(1, 3)).with_int(1),
+                Event::at(Fraction::from(0), Fraction::new(1, 3))
+                    .with_int(1)
+                    .with_hold(),
                 Event::at(Fraction::new(1, 3), Fraction::new(2, 3)).with_int(2),
             ]],
             vec![vec![
@@ -1069,12 +1075,36 @@ fn generate() -> Result<(), String> {
         ],
     )?;
 
+    assert_cycles(
+        "0/3",
+        vec![
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_int(0)
+                    .with_hold(),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1))
+                    .with_int(0)
+                    .with_hold(),
+            ]],
+            vec![vec![
+                Event::at(Fraction::from(0), Fraction::from(1)).with_int(0),
+            ]],
+        ],
+    )?;
+
     assert_eq!(
         Cycle::from("0*[4 3]")?.generate()?,
         [[
             Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
             Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(0),
-            Event::at(Fraction::new(2, 4), Fraction::new(1, 6)).with_int(0),
+            Event::at(Fraction::new(3, 6), Fraction::new(1, 6))
+                .with_int(0)
+                .with_hold(),
             Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(0),
         ]]
     );
@@ -1178,7 +1208,10 @@ fn stacks() -> Result<(), String> {
                 Event::at(Fraction::from(0), Fraction::new(1, 2)).with_name("bd"),
                 Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("bd")
             ],
-            vec![Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("cp")],
+            vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 2)),
+                Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("cp")
+            ],
             vec![
                 Event::at(Fraction::new(0, 2), Fraction::new(1, 2)),
                 Event::at(Fraction::new(1, 2), Fraction::new(1, 2)).with_name("hh")
@@ -1199,7 +1232,10 @@ fn stacks() -> Result<(), String> {
                 Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(0),
                 Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
             ],
-            vec![Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),]
+            vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 2)).with_int(1),
+                Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
+            ]
         ]
     );
     assert_eq!(
@@ -1267,6 +1303,7 @@ fn stacks() -> Result<(), String> {
             vec![
                 Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(6),
                 Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(6),
+                Event::at(Fraction::new(1, 2), Fraction::new(1, 2))
             ],
         ]
     );
@@ -1294,6 +1331,7 @@ fn stacks() -> Result<(), String> {
             vec![
                 Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(3),
                 Event::at(Fraction::new(1, 4), Fraction::new(1, 4)),
+                Event::at(Fraction::new(2, 4), Fraction::new(1, 4)),
                 Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(3),
             ],
         ]
@@ -1323,14 +1361,18 @@ fn stacks() -> Result<(), String> {
             vec![
                 Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(1),
                 Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(1),
+                Event::at(Fraction::new(2, 4), Fraction::new(1, 4)),
                 Event::at(Fraction::new(6, 8), Fraction::new(1, 8)).with_int(1),
                 Event::at(Fraction::new(7, 8), Fraction::new(1, 8)).with_int(1),
             ],
             vec![
+                Event::at(Fraction::from(0), Fraction::new(1, 4)),
                 Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(2),
+                Event::at(Fraction::new(2, 4), Fraction::new(1, 4)),
                 Event::at(Fraction::new(3, 4), Fraction::new(1, 4)).with_int(2),
             ],
             vec![
+                Event::at(Fraction::from(0), Fraction::new(3, 4)),
                 Event::at(Fraction::new(3, 4), Fraction::new(1, 4))
                     .with_int(2)
                     .with_target(Target::Index(3))
