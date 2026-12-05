@@ -237,6 +237,7 @@ pub struct Event {
     pub value: Constant,
     pub string: Rc<str>,
     pub targets: Vec<Target>,
+    pub hold: bool,
 }
 
 impl Event {
@@ -270,9 +271,19 @@ impl Event {
         &self.targets
     }
 
+    pub fn is_hold(&self) -> bool {
+        self.hold
+    }
+
     fn extend(&mut self, next: &Event) {
         self.length += next.length;
         self.span.end = next.span.end
+    }
+
+    fn with_span(mut self, start: Fraction, end: Fraction) -> Self {
+        self.span = Span::new(start, end);
+        self.length = self.span.length();
+        self
     }
 }
 
@@ -292,6 +303,7 @@ impl Default for Event {
             value: Constant::default(),
             string: Rc::from("~"),
             targets: vec![],
+            hold: false,
         }
     }
 }
@@ -538,6 +550,14 @@ impl Events {
             Events::Single(s) => Some(s),
             Events::Multi(m) => m.events.first().and_then(Self::first),
             Events::Poly(p) => p.channels.first().and_then(Self::first),
+        }
+    }
+
+    fn span(&self) -> &Span {
+        match self {
+            Events::Single(s) => &s.span,
+            Events::Multi(m) => &m.span,
+            Events::Poly(p) => &p.span,
         }
     }
 

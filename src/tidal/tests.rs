@@ -54,10 +54,13 @@ impl Event {
                 start,
                 end: start + length,
             },
-            string: Rc::from("~"),
-            value: Constant::Rest,
-            targets: vec![],
+            ..Self::default()
         }
+    }
+
+    fn with_hold(mut self) -> Self {
+        self.hold = true;
+        self
     }
 
     fn with_note(&self, note: u8, octave: u8) -> Self {
