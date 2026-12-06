@@ -546,35 +546,57 @@ impl Events {
         }
     }
 
-    fn crop_drop(&mut self, span: &Span, overlap: bool) -> bool {
-        let s = self.span_mut();
-        let keep = if overlap {
-            span.overlaps(s)
-        } else {
-            span.includes(s)
-        };
-
-        if keep {
-            s.crop(span);
-            // self.set_length(length);
-        }
-        keep && s.length() > Fraction::ZERO
-    }
-
-    fn crop(&mut self, span: &Span, overlap: bool) -> bool {
+    fn filter_mut<F>(&mut self, predicate: &mut F) -> bool
+    where
+        F: FnMut(&mut Event) -> bool,
+    {
         match self {
-            Events::Single(_) => self.crop_drop(span, overlap),
             Events::Multi(m) => {
-                m.events.retain_mut(|e| e.crop(span, overlap));
-                let empty = m.events.is_empty();
-                self.crop_drop(span, overlap) && !empty
+                let mut filtered = Vec::with_capacity(m.events.len());
+                for e in &mut m.events {
+                    match e {
+                        Events::Single(s) => {
+                            if predicate(s) {
+                                filtered.push(e.clone())
+                            }
+                        }
+                        _ => {
+                            if e.filter_mut(predicate) {
+                                filtered.push(e.clone())
+                            }
+                        }
+                    }
+                }
+                m.events = filtered;
+                !m.events.is_empty()
             }
             Events::Poly(p) => {
-                p.channels.retain_mut(|e| e.crop(span, overlap));
-                let empty = p.channels.is_empty();
-                self.crop_drop(span, overlap) && !empty
+                let mut filtered = Vec::with_capacity(p.channels.len());
+                for e in &mut p.channels {
+                    if e.filter_mut(predicate) {
+                        filtered.push(e.clone())
+                    }
+                }
+                p.channels = filtered;
+                !p.channels.is_empty()
             }
+            Events::Single(_) => true,
         }
+    }
+
+    fn crop(&mut self, span: &Span, overlap: bool) {
+        self.filter_mut(&mut |e| {
+            let keep = if overlap {
+                span.overlaps(&e.span)
+            } else {
+                span.includes(&e.span)
+            };
+
+            if keep {
+                e.span.crop(span);
+            }
+            keep
+        });
     }
 
     fn cropped(mut self, span: &Span, overlap: bool) -> Self {
@@ -926,7 +948,7 @@ impl Cycle {
                 })
                 .collect::<Result<Vec<Events>, String>>()?,
         })
-        .cropped(span, true))
+        .cropped(span, overlap))
     }
 
     // output a multiplied pattern expression with support for patterns on the right side
@@ -965,7 +987,7 @@ impl Cycle {
                                 let span = Self::scaled_span(cycle, mult.abs())?;
                                 let crop_window = &event.span.transformed(&span);
                                 Ok(Self::output_span(step, state, &span, limit, overlap, vars)?
-                                    .cropped(crop_window, true)
+                                    .cropped(crop_window, overlap)
                                     .normalized(&span))
                             })
                             .collect::<Result<Vec<_>, String>>()?;

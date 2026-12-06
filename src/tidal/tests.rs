@@ -1046,7 +1046,6 @@ fn generate() -> Result<(), String> {
                 Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(1),
             ]],
             vec![vec![
-                Event::at(Fraction::new(0, 3), Fraction::new(1, 3)).with_int(1),
                 Event::at(Fraction::new(1, 3), Fraction::new(2, 3)).with_int(2),
             ]],
             vec![vec![
@@ -1074,10 +1073,12 @@ fn generate() -> Result<(), String> {
         [[
             Event::at(Fraction::from(0), Fraction::new(1, 4)).with_int(0),
             Event::at(Fraction::new(1, 4), Fraction::new(1, 4)).with_int(0),
-            Event::at(Fraction::new(2, 4), Fraction::new(1, 6)).with_int(0),
             Event::at(Fraction::new(2, 3), Fraction::new(1, 3)).with_int(0),
         ]]
     );
+
+    assert_cycle_equality("[a b c d]*[1 2]", "[[a b] [a b c d]]")?;
+    assert_cycle_equality("[a b c d]*[1 2 1 4]", "[a [c d] c [a b c d]]")?;
 
     // TODO test random outputs // parse_with_debug("[a b c d]?0.5");
 
