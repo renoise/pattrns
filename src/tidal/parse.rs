@@ -1,23 +1,17 @@
-use crate::tidal::step::{
-    Bjorklund, Choices, Constant, Degraded, Operator, Pitch, Ranged, Replicated, Single,
-    SpeedExpression, SpeedOp, Stack, Step, Target, TargetKind, Targeted, Weighted,
-};
 use pest::{Parser, iterators::Pair};
 use pest_derive::Parser;
 use std::rc::Rc;
 
+use crate::tidal::step::{
+    Bjorklund, Choices, Constant, Degraded, Operator, Pitch, Ranged, Replicated, Single,
+    SpeedExpression, SpeedOp, Stack, Step, Target, TargetKind, Targeted, Weighted,
+};
+
+// -------------------------------------------------------------------------------------------------
+
 #[derive(Parser)]
 #[grammar = "tidal/cycle.pest"]
 pub struct Parse {}
-
-#[cfg(test)]
-pub fn indent_lines(level: usize) -> String {
-    let mut lines = String::new();
-    for i in 0..level {
-        lines += [" │", " |"][i % 2];
-    }
-    lines
-}
 
 impl Parse {
     pub fn from_rule(rule: Rule, input: &'_ str) -> Result<Pair<'_, Rule>, String> {
@@ -136,7 +130,6 @@ impl Parse {
 
         let constant =
             match pair.as_rule() {
-                // Rule::variable => Self::variable(pair),
                 Rule::target => {
                     let name = pair.as_str().get(0..1).ok_or_else(|| {
                         format!("error in grammar, missing target key in pair\n{:?}", pair)
@@ -387,10 +380,22 @@ impl Parse {
             .next()
             .ok_or("error in grammar, incomplete range expression")?;
 
-        Ok(Step::Ranged(Ranged {
-            start: Box::new(Self::integer_or_variable(start_pair)?),
-            end: Box::new(Self::integer_or_variable(end_pair)?),
-        }))
+        let start_step = Self::integer_or_variable(start_pair)?;
+        let end_step = Self::integer_or_variable(end_pair)?;
+
+        match (&start_step, &end_step) {
+            (
+                Step::Single(Single { value: start, .. }),
+                Step::Single(Single { value: end, .. }),
+            ) => Ok(Step::static_range(
+                start.to_integer().unwrap_or_default(),
+                end.to_integer().unwrap_or_default(),
+            )),
+            _ => Ok(Step::Ranged(Ranged {
+                start: Box::new(start_step),
+                end: Box::new(end_step),
+            })),
+        }
     }
 
     fn bjorklund(left: Step, op_pair: Pair<Rule>) -> Result<Step, String> {
@@ -578,4 +583,13 @@ impl Parse {
             Self::print_pairs(&p, level + 1)
         }
     }
+}
+
+#[cfg(test)]
+pub fn indent_lines(level: usize) -> String {
+    let mut lines = String::new();
+    for i in 0..level {
+        lines += [" │", " |"][i % 2];
+    }
+    lines
 }

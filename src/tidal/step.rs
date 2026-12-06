@@ -5,20 +5,7 @@ use std::{collections::HashSet, rc::Rc};
 type Fraction = num_rational::Rational32;
 use num_traits::FromPrimitive;
 
-/// Possible types of values that are emitted by a [`Cycle`].
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Constant {
-    Null,
-    #[default]
-    Rest,
-    Hold,
-    Float(f64),
-    Integer(i32),
-    Pitch(Pitch),
-    Chord(Pitch, Rc<str>),
-    Target(Target),
-    Name(Rc<str>),
-}
+// -------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
@@ -132,6 +119,31 @@ impl Step {
         })
     }
 
+    pub fn static_range(start: i32, end: i32) -> Self {
+        let length = (start - end).abs();
+        let range = if start <= end {
+            Box::new(start..=end) as Box<dyn Iterator<Item = i32>>
+        } else {
+            Box::new((end..=start).rev()) as Box<dyn Iterator<Item = i32>>
+        };
+
+        Step::Weighted(Weighted {
+            weight: Box::new(Step::constant(Constant::Integer(length), None)),
+            step: Box::new(Step::Subdivision(Subdivision {
+                steps: {
+                    range
+                        .map(|i| {
+                            Step::Single(Single {
+                                value: Constant::Integer(i),
+                                string: Rc::from(i.to_string()),
+                            })
+                        })
+                        .collect()
+                },
+            })),
+        })
+    }
+
     #[cfg(test)]
     pub fn inner_steps(&self) -> Vec<&Step> {
         match self {
@@ -157,7 +169,38 @@ impl Step {
             Step::Repeat => vec![],
         }
     }
+
+    #[cfg(test)]
+    pub fn print_steps(step: &Step, level: usize) {
+        use crate::tidal::parse::indent_lines;
+
+        let name = match step {
+            Step::Var(name) => format!("Var {name:?}"),
+            Step::Single(s) => match &s.value {
+                Constant::Pitch(_p) => format!("{:?} {}", s.value, s.string),
+                _ => format!("{:?} {:?}", s.value, s.string),
+            },
+            Step::Subdivision(sd) => format!("Subdivision [{}]", sd.steps.len()),
+            Step::Polymeter(pm) => format!("Polymeter {{{:?}}}", pm.count),
+            Step::Choices(cs) => format!("Choices |{}|", cs.choices.len()),
+            Step::Stack(st) => format!("Stack ({})", st.stack.len()),
+            Step::SpeedExpression(e) => format!("Speed Expression {:?}", e.op),
+            Step::Weighted(we) => format!("Weight Expression {:?}", we.weight),
+            Step::Replicated(we) => format!("Replicate Expression {:?}", we.repeats),
+            Step::Targeted(e) => format!("Target Expression {:?}", e.kind),
+            Step::Degrade(d) => format!("Degrade ? {:?}", d.chance),
+            Step::Bjorklund(_b) => format!("Bjorklund {}", ""),
+            Step::Ranged(_) => "Ranged".to_string(),
+            Step::Repeat => "Repeat".to_string(),
+        };
+        println!("{} {}", indent_lines(level), name);
+        for step in step.inner_steps() {
+            Self::print_steps(step, level + 1)
+        }
+    }
 }
+
+// -------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Single {
@@ -259,6 +302,8 @@ pub struct Ranged {
     pub end: Box<Step>,
 }
 
+// -------------------------------------------------------------------------------------------------
+
 /// Sample/instrument target information for cycle events.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
@@ -306,6 +351,8 @@ impl Target {
         Self::Named(str)
     }
 }
+
+// -------------------------------------------------------------------------------------------------
 
 /// Pitch with note and octave information for cycle events.
 #[derive(Clone, Debug, PartialEq)]
@@ -361,6 +408,22 @@ impl Display for Pitch {
     }
 }
 
+// -------------------------------------------------------------------------------------------------
+
+/// Possible types of values that are emitted by a [`Cycle`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Constant {
+    Null,
+    #[default]
+    Rest,
+    Hold,
+    Float(f64),
+    Integer(i32),
+    Pitch(Pitch),
+    Chord(Pitch, Rc<str>),
+    Target(Target),
+    Name(Rc<str>),
+}
 impl Constant {
     pub fn parse_integer(str: &str) -> Result<i32, String> {
         if let Some(hex) = str.strip_prefix("0x").or(str.strip_prefix("0X")) {
