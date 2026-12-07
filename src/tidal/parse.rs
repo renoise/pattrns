@@ -2,9 +2,12 @@ use pest::{Parser, iterators::Pair};
 use pest_derive::Parser;
 use std::rc::Rc;
 
-use crate::tidal::step::{
-    Bjorklund, Choices, Constant, Degraded, Operator, Pitch, Ranged, Replicated, Single,
-    SpeedExpression, SpeedOp, Stack, Step, Target, TargetKind, Targeted, Weighted,
+use crate::tidal::{
+    step::{
+        Bjorklund, Choices, Degraded, Operator, Ranged, Replicated, Single, SpeedExpression,
+        SpeedOp, Stack, Step, Targeted, Weighted,
+    },
+    value::{Constant, Pitch, Target, TargetKind},
 };
 
 // -------------------------------------------------------------------------------------------------

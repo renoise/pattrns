@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::*;
-use crate::tidal::{parse::Parse, step::Pitch};
+use crate::tidal::{parse::Parse, value::Pitch};
 use pretty_assertions::assert_eq;
 use rand::Rng;
 type Fraction = num_rational::Rational32;

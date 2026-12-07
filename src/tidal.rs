@@ -3,9 +3,10 @@
 mod cycle;
 mod parse;
 mod step;
+mod value;
 
 #[cfg(test)]
 mod tests;
 
 pub use cycle::{Cycle, Event, Span, SubCycle};
-pub use step::{Constant, Target};
+pub use value::{Constant, Target};

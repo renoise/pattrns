@@ -9,7 +9,8 @@ use crate::{
     rhythm::euclidean::euclidean,
     tidal::{
         parse::{Parse, Rule},
-        step::{Constant, Single, SpeedExpression, SpeedOp, Step, Target, TargetKind, Targeted},
+        step::{Single, SpeedExpression, SpeedOp, Step, Targeted},
+        value::{Constant, Target, TargetKind},
     },
 };
 
