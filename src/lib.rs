@@ -51,7 +51,7 @@ pub use crate::{
     emitter::{Emitter, EmitterEvent},
     event::{Event, EventTransform, InstrumentId, NoteEvent, ParameterChangeEvent, ParameterId},
     gate::Gate,
-    note::{chord::Chord, scale::Scale, Note},
+    note::{Note, chord::Chord, scale::Scale},
     parameter::{Parameter, ParameterSet, ParameterType},
     pattern::{Pattern, PatternEvent},
     phrase::{PatternSlot, Phrase},
@@ -59,8 +59,8 @@ pub use crate::{
     rhythm::{Rhythm, RhythmEvent},
     sequence::Sequence,
     tidal::{
-        Constant as CycleValue, Cycle, Event as CycleEvent, Span as CycleSpan,
-        SubCycle as CycleSubCycle, Target as CycleTarget,
+        Constant as CycleValue, Cycle, CycleVar, Event as CycleEvent, Span as CycleSpan,
+        Target as CycleTarget,
     },
     time::{
         BeatTimeBase, BeatTimeStep, ExactSampleTime, SampleTime, SampleTimeBase, SampleTimeDisplay,

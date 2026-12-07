@@ -3,9 +3,9 @@ use std::{cell::RefCell, collections::HashMap, ops::RangeBounds, rc::Rc};
 type Fraction = num_rational::Rational32;
 
 use crate::{
-    event::new_note, BeatTimeBase, Chord, Cycle, CycleEvent, CycleSubCycle, CycleTarget,
-    CycleValue, Emitter, EmitterEvent, Event, InstrumentId, Note, NoteEvent, Parameter,
-    ParameterSet, ParameterType, RhythmEvent,
+    BeatTimeBase, Chord, Cycle, CycleEvent, CycleTarget, CycleValue, CycleVar, Emitter,
+    EmitterEvent, Event, InstrumentId, Note, NoteEvent, Parameter, ParameterSet, ParameterType,
+    RhythmEvent, event::new_note,
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -48,23 +48,23 @@ impl TryFrom<&CycleValue> for Vec<Option<NoteEvent>> {
 
 impl Parameter {
     /// Convert a [`Parameter`] value to a [`CycleValue`].
-    pub fn into_var(&self, enum_sub_cycles: &[CycleSubCycle]) -> CycleSubCycle {
+    pub fn into_var(&self, enum_sub_cycles: &[CycleVar]) -> CycleVar {
         match self.parameter_type() {
-            ParameterType::Boolean => CycleSubCycle::integer((self.value() >= 0.5) as i32),
-            ParameterType::Float => CycleSubCycle::float(self.value()),
-            ParameterType::Integer => CycleSubCycle::integer(self.value().round() as i32),
+            ParameterType::Boolean => CycleVar::integer((self.value() >= 0.5) as i32),
+            ParameterType::Float => CycleVar::float(self.value()),
+            ParameterType::Integer => CycleVar::integer(self.value().round() as i32),
             ParameterType::Enum => enum_sub_cycles[self.value().round() as usize].clone(),
         }
     }
 
     /// Parse enum parameter values into sub-cycle results.
-    pub fn parse_subcycles(&self) -> Vec<Result<CycleSubCycle, String>> {
+    pub fn parse_subcycles(&self) -> Vec<Result<CycleVar, String>> {
         match self.parameter_type() {
             ParameterType::Enum => self
                 .value_strings()
                 .iter()
                 .map(|string| {
-                    CycleSubCycle::from(string).map_err(|err| {
+                    CycleVar::from(string).map_err(|err| {
                         format!(
                             "Failed to convert enum parameter value '{string}' to sub-cycle: {err}"
                         )
@@ -157,15 +157,14 @@ pub(crate) fn apply_cycle_note_properties(
                     }
                 }
                 _ => {
-                    return Err(
-                        format!("invalid note property: '{name}'. ")
-                            + "expecting only number values with  "
-                            + "'#' (instrument), 'v' (volume), 'p' (panning), 'd' (delay) or 'g' (glide) "
-                            + "prefixes here.");
+                    return Err(format!("invalid note property: '{name}'. ")
+                        + "expecting only number values with  "
+                        + "'#' (instrument), 'v' (volume), 'p' (panning), 'd' (delay) or 'g' (glide) "
+                        + "prefixes here.");
                 }
             },
             CycleTarget::Named(name) => {
-                return Err(format!("{} property must be a number value", name))
+                return Err(format!("{} property must be a number value", name));
             }
         }
     }
@@ -273,7 +272,7 @@ impl CycleNoteEvents {
 #[derive(Clone, Debug)]
 pub struct CycleEmitter {
     cycle: Cycle,
-    parameters: Vec<(Rc<RefCell<Parameter>>, Vec<CycleSubCycle>)>,
+    parameters: Vec<(Rc<RefCell<Parameter>>, Vec<CycleVar>)>,
     mappings: HashMap<String, Vec<Option<NoteEvent>>>,
 }
 

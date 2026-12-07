@@ -1,4 +1,12 @@
 //! Tidal mini parser and event generator, used as `Emitter`.
 
 mod cycle;
-pub use cycle::{Constant, Cycle, Event, Span, SubCycle, Target};
+mod parse;
+mod step;
+mod value;
+
+#[cfg(test)]
+mod tests;
+
+pub use cycle::{Cycle, CycleVar, Event, Span};
+pub use value::{Constant, Target};

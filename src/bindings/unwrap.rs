@@ -5,13 +5,13 @@ use std::{cell::RefCell, collections::HashMap, ops::RangeBounds, rc::Rc, sync::A
 use mlua::prelude::*;
 
 use crate::{
+    CycleVar,
     bindings::{
-        callback::LuaCallback, cycle::CycleUserData, note::NoteUserData,
-        parameter::ParameterUserData, sequence::SequenceUserData, LuaTimeoutHook,
+        LuaTimeoutHook, callback::LuaCallback, cycle::CycleUserData, note::NoteUserData,
+        parameter::ParameterUserData, sequence::SequenceUserData,
     },
     emitter::scripted_cycle::ScriptedCycleMapping,
     prelude::*,
-    CycleSubCycle,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -894,11 +894,7 @@ pub fn pulse_from_value(value: &LuaValue) -> LuaResult<Pulse> {
 
 pub(crate) fn rhythm_repeat_count_from_value(value: &LuaValue) -> LuaResult<Option<usize>> {
     if let Some(boolean) = value.as_boolean() {
-        if boolean {
-            Ok(None)
-        } else {
-            Ok(Some(0))
-        }
+        if boolean { Ok(None) } else { Ok(Some(0)) }
     } else if let Some(number) = value.as_usize() {
         Ok(Some(number))
     } else {
@@ -1033,7 +1029,7 @@ pub(crate) fn gate_from_value(
 
 // -------------------------------------------------------------------------------------------------
 
-fn subcycle_from_value(arg: &LuaValue) -> LuaResult<CycleSubCycle> {
+fn subcycle_from_value(arg: &LuaValue) -> LuaResult<CycleVar> {
     fn cycle_to_lua_error(arg: &LuaValue, string: String) -> LuaError {
         LuaError::FromLuaConversionError {
             from: arg.type_name(),
@@ -1044,30 +1040,28 @@ fn subcycle_from_value(arg: &LuaValue) -> LuaResult<CycleSubCycle> {
 
     let subcycle_result = match arg {
         LuaValue::Integer(x) => {
-            Ok(CycleSubCycle::integer((*x).try_into().map_err(|err| {
+            Ok(CycleVar::integer((*x).try_into().map_err(|err| {
                 cycle_to_lua_error(arg, format!("{err}"))
             })?))
         }
-        LuaValue::Number(x) => Ok(CycleSubCycle::float(*x)),
-        LuaValue::String(x) => CycleSubCycle::from(&x.to_str()?),
-        LuaValue::Boolean(x) => Ok(CycleSubCycle::integer(if *x { 1 } else { 0 })),
-        LuaValue::Nil => Ok(CycleSubCycle::rest()),
+        LuaValue::Number(x) => Ok(CycleVar::float(*x)),
+        LuaValue::String(x) => CycleVar::from(&x.to_str()?),
+        LuaValue::Boolean(x) => Ok(CycleVar::integer(if *x { 1 } else { 0 })),
+        LuaValue::Nil => Ok(CycleVar::rest()),
         // TODO convert from note table presentation to cycle note?
         _ => {
             return Err(LuaError::FromLuaConversionError {
                 from: arg.type_name(),
                 to: "cycle variable".to_string(),
                 message: Some("type couldn't be converted to a sub cycle".to_string()),
-            })
+            });
         }
     };
 
     subcycle_result.map_err(|err| cycle_to_lua_error(arg, err))
 }
 
-pub(crate) fn subcycle_values_from_table(
-    table: LuaTable,
-) -> LuaResult<HashMap<String, CycleSubCycle>> {
+pub(crate) fn subcycle_values_from_table(table: LuaTable) -> LuaResult<HashMap<String, CycleVar>> {
     let mut map = HashMap::with_capacity(table.raw_len());
     for (k, v) in table.pairs::<LuaValue, LuaValue>().flatten() {
         map.insert(k.to_string()?, subcycle_from_value(&v)?);
