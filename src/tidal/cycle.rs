@@ -106,14 +106,14 @@ impl Cycle {
     }
 
     /// Get a custom cycle variable, as set with `set_var`.
-    pub fn get_var(&self, name: &str) -> Option<SubCycle> {
+    pub fn get_var(&self, name: &str) -> Option<CycleVar> {
         self.vars
             .as_ref()
-            .and_then(|vars| vars.get(name).cloned().map(SubCycle::new))
+            .and_then(|vars| vars.get(name).cloned().map(CycleVar::new))
     }
 
     /// Set or update a custom cycle variable.
-    pub fn set_var(&mut self, name: &str, subcycle: SubCycle) {
+    pub fn set_var(&mut self, name: &str, subcycle: CycleVar) {
         if let Some(vars) = self.vars.as_mut() {
             vars.insert(name.into(), subcycle.step);
         } else {
@@ -203,19 +203,19 @@ impl Cycle {
 /// public wrapper over a constant Step containing no variables
 /// to be used as a variable for the main cycle
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SubCycle {
+pub struct CycleVar {
     step: Step,
 }
 
-impl SubCycle {
-    pub fn from(input: &str) -> Result<SubCycle, String> {
+impl CycleVar {
+    pub fn from(input: &str) -> Result<CycleVar, String> {
         let cycle = Cycle::from(input)?;
         let vars = cycle.root.collect_vars();
         if vars.is_empty() {
-            Ok(SubCycle { step: cycle.root })
+            Ok(CycleVar { step: cycle.root })
         } else {
             Err(format!(
-                "sub-cycles may not contain variables, found '{}'",
+                "variables may not contain other variables, found '{}'",
                 vars.into_iter().collect::<Vec<_>>().join(",")
             ))
         }

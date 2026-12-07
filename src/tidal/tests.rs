@@ -42,7 +42,7 @@ fn assert_cycle_advancing(input: &str) -> Result<(), String> {
 fn cycle_with_vars(input: &str, subcycles: Vec<(&str, &str)>) -> Result<Cycle, String> {
     let mut cycle = Cycle::from(input)?;
     for (name, input) in subcycles {
-        let subcycle = SubCycle::from(input)?;
+        let subcycle = CycleVar::from(input)?;
         cycle.set_var(name, subcycle);
     }
     Ok(cycle)
@@ -157,11 +157,11 @@ fn weight_and_replicate() -> Result<(), String> {
 
 #[test]
 fn variables() -> Result<(), String> {
-    assert!(SubCycle::from("a b c d").is_ok());
+    assert!(CycleVar::from("a b c d").is_ok());
     // subcycles cannot contain variables
-    assert!(SubCycle::from("[a b c d]*$mult").is_err());
-    assert!(SubCycle::from("$note $note $note").is_err());
-    assert!(SubCycle::from("a:p=<0.5 0.2 $right>").is_err());
+    assert!(CycleVar::from("[a b c d]*$mult").is_err());
+    assert!(CycleVar::from("$note $note $note").is_err());
+    assert!(CycleVar::from("a:p=<0.5 0.2 $right>").is_err());
 
     assert_eq!(
         cycle_with_vars("a b $note d", vec![("note", "e4")])?.generate(),
@@ -236,14 +236,14 @@ fn variables() -> Result<(), String> {
     let mut cycle = cycle_with_vars("a!$repeat", vec![])?;
     let outputs = ["a", "a a", "a a a", "a a a a"];
     for (i, o) in outputs.iter().enumerate() {
-        cycle.set_var("repeat", SubCycle::from(&(i + 1).to_string())?);
+        cycle.set_var("repeat", CycleVar::from(&(i + 1).to_string())?);
         assert_eq!(cycle.generate(), Cycle::from(o)?.generate());
     }
 
     let mut cycle = cycle_with_vars("$note", vec![])?;
     let mut static_cycle = Cycle::from("<a b c d>")?;
     for note in ["a", "b", "c", "d"] {
-        cycle.set_var("note", SubCycle::from(note)?);
+        cycle.set_var("note", CycleVar::from(note)?);
         assert_eq!(cycle.generate(), static_cycle.generate());
     }
 

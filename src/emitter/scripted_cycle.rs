@@ -5,13 +5,13 @@ use num_traits::ToPrimitive;
 use mlua::prelude::{LuaError, LuaResult, LuaValue};
 
 use crate::{
+    BeatTimeBase, Cycle, CycleEvent, CycleValue, CycleVar, Emitter, EmitterEvent, Event, NoteEvent,
+    Parameter, ParameterSet, RhythmEvent,
     bindings::{
-        add_lua_callback_error, note_events_from_value, subcycle_values_from_table,
-        ContextPlaybackState, LuaCallback, LuaTimeoutHook,
+        ContextPlaybackState, LuaCallback, LuaTimeoutHook, add_lua_callback_error,
+        note_events_from_value, subcycle_values_from_table,
     },
-    emitter::cycle::{apply_cycle_note_properties, CycleNoteEvents},
-    BeatTimeBase, Cycle, CycleEvent, CycleSubCycle, CycleValue, Emitter, EmitterEvent, Event,
-    NoteEvent, Parameter, ParameterSet, RhythmEvent,
+    emitter::cycle::{CycleNoteEvents, apply_cycle_note_properties},
 };
 
 // -------------------------------------------------------------------------------------------------
@@ -44,9 +44,9 @@ impl<V: Clone> Default for ScriptedCycleMapping<V> {
 #[derive(Clone, Debug)]
 pub struct ScriptedCycleEmitter {
     cycle: Cycle,
-    parameters: Vec<(Rc<RefCell<Parameter>>, Vec<CycleSubCycle>)>,
+    parameters: Vec<(Rc<RefCell<Parameter>>, Vec<CycleVar>)>,
     mappings: ScriptedCycleMapping<Vec<Option<NoteEvent>>>,
-    variables: ScriptedCycleMapping<CycleSubCycle>,
+    variables: ScriptedCycleMapping<CycleVar>,
     timeout_hook: Option<LuaTimeoutHook>,
     channel_steps: Vec<usize>,
 }
@@ -65,7 +65,7 @@ impl ScriptedCycleEmitter {
     }
 
     /// Return a new cycle with the given static variables table.
-    pub(crate) fn with_variables(self, variables: HashMap<String, CycleSubCycle>) -> Self {
+    pub(crate) fn with_variables(self, variables: HashMap<String, CycleVar>) -> Self {
         // apply variables to cycle
         let mut cycle = self.cycle;
         for (name, subcycle) in variables.iter() {
@@ -482,7 +482,7 @@ impl Emitter for ScriptedCycleEmitter {
         }
 
         // parse and unwrap cycle subcycle values from enum parameters
-        let unwrap_sub_cycle_result = |sub_cycle: Result<CycleSubCycle, String>| -> CycleSubCycle {
+        let unwrap_sub_cycle_result = |sub_cycle: Result<CycleVar, String>| -> CycleVar {
             sub_cycle.unwrap_or_else(|err| {
                 // forwarding parse error as runtime errors
                 add_lua_callback_error(
@@ -492,7 +492,7 @@ impl Emitter for ScriptedCycleEmitter {
                     LuaError::RuntimeError(err),
                 );
                 // return rest value to prevent further runtime errors, which would mask the original error
-                CycleSubCycle::rest()
+                CycleVar::rest()
             })
         };
         self.parameters = parameters

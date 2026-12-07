@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use mlua::prelude::*;
 
 use crate::{
-    bindings::LuaCallback, emitter::scripted_cycle::ScriptedCycleMapping, event::NoteEvent, Cycle,
-    CycleSubCycle,
+    Cycle, CycleVar, bindings::LuaCallback, emitter::scripted_cycle::ScriptedCycleMapping,
+    event::NoteEvent,
 };
 
 use super::unwrap::{bad_argument_error, note_events_from_value, subcycle_values_from_table};
@@ -16,7 +16,7 @@ use super::unwrap::{bad_argument_error, note_events_from_value, subcycle_values_
 pub struct CycleUserData {
     pub cycle: Cycle,
     pub mappings: ScriptedCycleMapping<Vec<Option<NoteEvent>>>,
-    pub variables: ScriptedCycleMapping<CycleSubCycle>,
+    pub variables: ScriptedCycleMapping<CycleVar>,
 }
 
 impl CycleUserData {
@@ -97,8 +97,8 @@ mod test {
     use super::*;
 
     use crate::{
-        bindings::*, emitter::scripted_cycle::ScriptedCycleEmitter, event::new_note, CycleSubCycle,
-        Emitter, Event, Note, RhythmEvent,
+        CycleVar, Emitter, Event, Note, RhythmEvent, bindings::*,
+        emitter::scripted_cycle::ScriptedCycleEmitter, event::new_note,
     };
 
     use pretty_assertions::assert_eq;
@@ -153,11 +153,11 @@ mod test {
         assert!(!variables_table.contains_key("a"));
         assert_eq!(
             variables_table["x"],
-            CycleSubCycle::from("c0").expect("valid subcycle")
+            CycleVar::from("c0").expect("valid subcycle")
         );
         assert_eq!(
             variables_table["y"],
-            CycleSubCycle::from("b4:v0.5").expect("valid subcycle")
+            CycleVar::from("b4:v0.5").expect("valid subcycle")
         );
         assert!(variables_table.contains_key("z"));
 

@@ -8,5 +8,5 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-pub use cycle::{Cycle, Event, Span, SubCycle};
+pub use cycle::{Cycle, CycleVar, Event, Span};
 pub use value::{Constant, Target};
