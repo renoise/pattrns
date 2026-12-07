@@ -356,7 +356,7 @@ impl Span {
 
     /// transforms the span to 0..1 based on an outer span
     /// assumes self is inside outer
-    pub fn normalize(&mut self, outer: &Span) {
+    fn normalize(&mut self, outer: &Span) {
         let outer_length = outer.length();
         if outer_length != Fraction::ZERO {
             self.start = (self.start - outer.start) / outer_length;
@@ -414,9 +414,9 @@ impl Span {
 
 #[derive(Debug, Clone)]
 struct MultiEvents {
-    pub length: Fraction,
-    pub span: Span,
-    pub events: Vec<Events>,
+    length: Fraction,
+    span: Span,
+    events: Vec<Events>,
 }
 
 impl MultiEvents {
@@ -459,9 +459,9 @@ impl MultiEvents {
 
 #[derive(Debug, Clone)]
 struct PolyEvents {
-    pub length: Fraction,
-    pub span: Span,
-    pub channels: Vec<Events>,
+    length: Fraction,
+    span: Span,
+    channels: Vec<Events>,
 }
 
 impl PolyEvents {

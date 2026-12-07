@@ -14,7 +14,7 @@ use crate::tidal::{
 
 #[derive(Parser)]
 #[grammar = "tidal/cycle.pest"]
-pub struct Parse {}
+pub(crate) struct Parse {}
 
 impl Parse {
     pub(crate) fn from_rule(rule: Rule, input: &'_ str) -> Result<Pair<'_, Rule>, String> {
