@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use mlua::prelude::*;
 
 use crate::{
-    Cycle, CycleVar, bindings::LuaCallback, emitter::scripted_cycle::ScriptedCycleMapping,
-    event::NoteEvent,
+    bindings::LuaCallback, emitter::scripted_cycle::ScriptedCycleMapping, event::NoteEvent, Cycle,
+    CycleVar,
 };
 
 use super::unwrap::{bad_argument_error, note_events_from_value, subcycle_values_from_table};
@@ -97,8 +97,8 @@ mod test {
     use super::*;
 
     use crate::{
-        CycleVar, Emitter, Event, Note, RhythmEvent, bindings::*,
-        emitter::scripted_cycle::ScriptedCycleEmitter, event::new_note,
+        bindings::*, emitter::scripted_cycle::ScriptedCycleEmitter, event::new_note, CycleVar,
+        Emitter, Event, Note, RhythmEvent,
     };
 
     use pretty_assertions::assert_eq;

@@ -43,8 +43,14 @@ impl SecondTimePattern {
             match unit.as_str() {
                 "seconds" => (),
                 "ms" => resolution /= 1000.0,
-                _ => return Err(bad_argument_error("pattern", "unit", 1, 
-                "expected one of 'ms|seconds' or 'bars|beats' or '1/1|1/2|1/4|1/8|1/16|1/32|1/64"))
+                _ => {
+                    return Err(bad_argument_error(
+                        "pattern",
+                        "unit",
+                        1,
+                        "expected one of 'ms|seconds' or 'bars|beats' or '1/1|1/2|1/4|1/8|1/16|1/32|1/64",
+                    ));
+                }
             }
         }
         // create a new SecondTimePattern with the given time base and step

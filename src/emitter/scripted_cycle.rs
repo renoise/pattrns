@@ -5,13 +5,13 @@ use num_traits::ToPrimitive;
 use mlua::prelude::{LuaError, LuaResult, LuaValue};
 
 use crate::{
+    bindings::{
+        add_lua_callback_error, note_events_from_value, subcycle_values_from_table,
+        ContextPlaybackState, LuaCallback, LuaTimeoutHook,
+    },
+    emitter::cycle::{apply_cycle_note_properties, CycleNoteEvents},
     BeatTimeBase, Cycle, CycleEvent, CycleValue, CycleVar, Emitter, EmitterEvent, Event, NoteEvent,
     Parameter, ParameterSet, RhythmEvent,
-    bindings::{
-        ContextPlaybackState, LuaCallback, LuaTimeoutHook, add_lua_callback_error,
-        note_events_from_value, subcycle_values_from_table,
-    },
-    emitter::cycle::{CycleNoteEvents, apply_cycle_note_properties},
 };
 
 // -------------------------------------------------------------------------------------------------

@@ -3,9 +3,9 @@ use std::{cell::RefCell, collections::HashMap, ops::RangeBounds, rc::Rc};
 type Fraction = num_rational::Rational32;
 
 use crate::{
-    BeatTimeBase, Chord, Cycle, CycleEvent, CycleTarget, CycleValue, CycleVar, Emitter,
-    EmitterEvent, Event, InstrumentId, Note, NoteEvent, Parameter, ParameterSet, ParameterType,
-    RhythmEvent, event::new_note,
+    event::new_note, BeatTimeBase, Chord, Cycle, CycleEvent, CycleTarget, CycleValue, CycleVar,
+    Emitter, EmitterEvent, Event, InstrumentId, Note, NoteEvent, Parameter, ParameterSet,
+    ParameterType, RhythmEvent,
 };
 
 // -------------------------------------------------------------------------------------------------

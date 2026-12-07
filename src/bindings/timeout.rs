@@ -42,7 +42,10 @@ impl LuaTimeoutHook {
                         *start.borrow_mut() = Instant::now();
                         Err(LuaError::RuntimeError(
                             String::from("Script timeout. ")
-                                + &format!("Execution took longer than {} ms to complete.\n", timeout.as_millis())
+                                + &format!(
+                                    "Execution took longer than {} ms to complete.\n",
+                                    timeout.as_millis()
+                                )
                                 + "Please avoid overhead and check for never ending loops in your script. "
                                 + "Also note that the script is running in real-time thread!",
                         ))

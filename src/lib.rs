@@ -51,7 +51,7 @@ pub use crate::{
     emitter::{Emitter, EmitterEvent},
     event::{Event, EventTransform, InstrumentId, NoteEvent, ParameterChangeEvent, ParameterId},
     gate::Gate,
-    note::{Note, chord::Chord, scale::Scale},
+    note::{chord::Chord, scale::Scale, Note},
     parameter::{Parameter, ParameterSet, ParameterType},
     pattern::{Pattern, PatternEvent},
     phrase::{PatternSlot, Phrase},

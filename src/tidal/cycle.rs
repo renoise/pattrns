@@ -1,5 +1,5 @@
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
-use rand::{Rng, SeedableRng, rng};
+use rand::{rng, Rng, SeedableRng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 use std::fmt::Debug;
 use std::{collections::HashMap, rc::Rc};
@@ -1189,10 +1189,8 @@ impl Events {
 
 #[test]
 fn span() -> Result<(), String> {
-    assert!(
-        Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
-            .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1)))
-    );
+    assert!(Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
+        .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1))));
 
     {
         let mut inner = Span::new(Fraction::new(0, 1), Fraction::new(1, 2));

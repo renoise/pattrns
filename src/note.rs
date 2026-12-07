@@ -250,7 +250,7 @@ impl TryFrom<&str> for Note {
                         return Err(format!(
                             "invalid note str '{}' - note character '{}' is invalid.",
                             s, c
-                        ))
+                        ));
                     }
                 };
                 if is_sharp_symbol(s, 1) {

@@ -5,13 +5,13 @@ use std::{cell::RefCell, collections::HashMap, ops::RangeBounds, rc::Rc, sync::A
 use mlua::prelude::*;
 
 use crate::{
-    CycleVar,
     bindings::{
-        LuaTimeoutHook, callback::LuaCallback, cycle::CycleUserData, note::NoteUserData,
-        parameter::ParameterUserData, sequence::SequenceUserData,
+        callback::LuaCallback, cycle::CycleUserData, note::NoteUserData,
+        parameter::ParameterUserData, sequence::SequenceUserData, LuaTimeoutHook,
     },
     emitter::scripted_cycle::ScriptedCycleMapping,
     prelude::*,
+    CycleVar,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -894,7 +894,11 @@ pub fn pulse_from_value(value: &LuaValue) -> LuaResult<Pulse> {
 
 pub(crate) fn rhythm_repeat_count_from_value(value: &LuaValue) -> LuaResult<Option<usize>> {
     if let Some(boolean) = value.as_boolean() {
-        if boolean { Ok(None) } else { Ok(Some(0)) }
+        if boolean {
+            Ok(None)
+        } else {
+            Ok(Some(0))
+        }
     } else if let Some(number) = value.as_usize() {
         Ok(Some(number))
     } else {
