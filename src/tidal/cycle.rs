@@ -286,8 +286,8 @@ impl Event {
 impl Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_fmt(format_args!(
-            "{:?} ({}) [{:?}]",
-            self.string, self.length, self.span
+            "{:?}  ({:.3})   {:?} {:?} {:?}",
+            self.span, self.length, self.value, self.targets, self.string,
         ))
     }
 }
