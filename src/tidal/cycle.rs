@@ -2,7 +2,6 @@ use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 use rand::{Rng, SeedableRng, rng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 use std::fmt::Debug;
-use std::fmt::Display;
 use std::{collections::HashMap, rc::Rc};
 
 use crate::{
@@ -68,7 +67,7 @@ impl Cycle {
             #[cfg(test)]
             {
                 println!("\nCYCLE");
-                cycle.print();
+                Step::print_steps(&cycle.root, 0);
             }
             Ok(cycle)
         })
@@ -152,20 +151,23 @@ impl Cycle {
     pub fn generate(&mut self) -> Result<Vec<Vec<Event>>, String> {
         let cycle = self.state.iteration;
         self.state.events = 0;
+
         if let Some(seed) = self.seed {
             self.state.rng = Xoshiro256PlusPlus::seed_from_u64(seed.wrapping_add(cycle as u64));
         }
-        let mut events = Events::output(
+
+        let channels = Events::output(
             &self.root,
             &mut self.state,
             cycle,
             self.event_limit,
             false,
             self.vars.as_ref(),
-        )?;
+        )?
+        .transformed(&Span::default())
+        .into_flat_channels();
+
         self.state.iteration += 1;
-        events.transform_spans(&Span::default());
-        let channels = events.into_flat_channels();
 
         #[cfg(test)]
         {
@@ -176,7 +178,7 @@ impl Cycle {
                     println!(" /{}", ci);
                 }
                 for (i, event) in channel.iter().enumerate() {
-                    println!("  │{:02}│ {}", i, event);
+                    println!("  │{:02}│ {:?}", i, event);
                 }
             }
         }
@@ -193,11 +195,6 @@ impl Cycle {
     pub fn reset(&mut self) {
         self.state.iteration = 0;
         self.state.events = 0;
-    }
-
-    #[cfg(test)]
-    fn print(&self) {
-        Step::print_steps(&self.root, 0);
     }
 }
 
@@ -242,11 +239,11 @@ impl SubCycle {
 /// Musical event with timing and value information within a [`Cycle`].
 #[derive(Clone)]
 pub struct Event {
-    pub length: Fraction,
-    pub span: Span,
-    pub value: Constant,
-    pub string: Rc<str>,
-    pub targets: Vec<Target>,
+    pub(crate) length: Fraction,
+    pub(crate) span: Span,
+    pub(crate) value: Constant,
+    pub(crate) string: Rc<str>,
+    pub(crate) targets: Vec<Target>,
 }
 
 impl Event {
@@ -289,7 +286,7 @@ impl Event {
 impl Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_fmt(format_args!(
-            "{:?} ({}) [{}]",
+            "{:?} ({}) [{:?}]",
             self.string, self.length, self.span
         ))
     }
@@ -316,23 +313,13 @@ impl PartialEq<Event> for Event {
     }
 }
 
-#[cfg(test)]
-impl Display for Event {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_fmt(format_args!(
-            "{} | {:?} {:?}",
-            self.span, self.value, self.targets
-        ))
-    }
-}
-
 // -------------------------------------------------------------------------------------------------
 
 /// Time span for musical events within Cycles.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Span {
-    pub start: Fraction,
-    pub end: Fraction,
+    start: Fraction,
+    end: Fraction,
 }
 
 impl Default for Span {
@@ -344,8 +331,7 @@ impl Default for Span {
     }
 }
 
-// #[cfg(test)]
-impl Display for Span {
+impl Debug for Span {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "{:.3} -> {:.3}", self.start, self.end)
     }
@@ -381,7 +367,7 @@ impl Span {
         }
     }
 
-    pub fn includes(&self, span: &Span) -> bool {
+    fn includes(&self, span: &Span) -> bool {
         self.start <= span.start && span.start < self.end
     }
 
@@ -1199,4 +1185,26 @@ impl Events {
         };
         Ok(events)
     }
+}
+
+#[test]
+fn span() -> Result<(), String> {
+    assert!(
+        Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
+            .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1)))
+    );
+
+    {
+        let mut inner = Span::new(Fraction::new(0, 1), Fraction::new(1, 2));
+        let outer = Span::new(Fraction::new(0, 1), Fraction::new(2, 1));
+        inner.normalize(&outer);
+        assert_eq!(inner, Span::new(Fraction::new(0, 1), Fraction::new(1, 4)));
+
+        let mut inner = Span::new(Fraction::new(1, 2), Fraction::new(1, 1));
+        let outer = Span::new(Fraction::new(0, 1), Fraction::new(2, 1));
+        inner.normalize(&outer);
+        assert_eq!(inner, Span::new(Fraction::new(1, 4), Fraction::new(1, 2)));
+    }
+
+    Ok(())
 }

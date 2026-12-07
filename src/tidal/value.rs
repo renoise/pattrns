@@ -1,6 +1,4 @@
 use num_traits::FromPrimitive;
-#[cfg(test)]
-use std::fmt::Display;
 use std::rc::Rc;
 
 // -------------------------------------------------------------------------------------------------
@@ -17,13 +15,20 @@ pub enum Target {
 
 /// The kind of target used for target assignments
 #[derive(Clone, Debug, PartialEq)]
-pub enum TargetKind {
+pub(crate) enum TargetKind {
     Index,
     Named(Rc<str>),
 }
 
 impl Target {
-    pub fn equal_key(&self, other: &Self) -> bool {
+    pub(crate) fn to_integer(&self) -> Option<i32> {
+        match self {
+            Target::Index(i) => Some(*i),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn equal_key(&self, other: &Self) -> bool {
         match (self, other) {
             // both are indices: compare index values
             (Self::Index(_), Self::Index(_)) => true,
@@ -31,27 +36,6 @@ impl Target {
             (Self::NamedFloat(a, _), Self::NamedFloat(b, _)) => a == b,
             _ => false,
         }
-    }
-
-    pub fn to_integer(&self) -> Option<i32> {
-        match self {
-            Target::Index(i) => Some(*i),
-            _ => None,
-        }
-    }
-
-    pub fn named_float(name: &str, float: f64) -> Self {
-        Self::NamedFloat(Rc::from(name), float)
-    }
-}
-
-impl Target {
-    pub fn from_index(index: i32) -> Self {
-        Self::Index(index)
-    }
-
-    pub fn from_name(str: Rc<str>) -> Self {
-        Self::Named(str)
     }
 }
 
@@ -70,50 +54,9 @@ impl Pitch {
     }
 }
 
-impl Pitch {
-    pub fn as_note_value(note: char) -> Option<u8> {
-        match note {
-            'c' => Some(0),
-            'd' => Some(2),
-            'e' => Some(4),
-            'f' => Some(5),
-            'g' => Some(7),
-            'a' => Some(9),
-            'b' => Some(11),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(test)]
-impl Display for Pitch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let n = match self.note {
-            0 => "c",
-            1 => "c#",
-            2 => "d",
-            3 => "d#",
-            4 => "e",
-            5 => "f",
-            6 => "f#",
-            7 => "g",
-            8 => "g#",
-            9 => "a",
-            10 => "a#",
-            11 => "b",
-            _ => "",
-        };
-        if self.octave == 4 {
-            f.write_str(n)
-        } else {
-            f.write_fmt(format_args!("{}{}", n, self.octave))
-        }
-    }
-}
-
 // -------------------------------------------------------------------------------------------------
 
-/// Possible types of values that are emitted by a [`Cycle`].
+/// Possible types of values that are emitted by a [`crate::tidal::Cycle`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Constant {
     Null,
@@ -127,31 +70,8 @@ pub enum Constant {
     Target(Target),
     Name(Rc<str>),
 }
+
 impl Constant {
-    pub fn parse_integer(str: &str) -> Result<i32, String> {
-        if let Some(hex) = str.strip_prefix("0x").or(str.strip_prefix("0X")) {
-            i32::from_str_radix(hex, 16).map_err(|err| err.to_string())
-        } else if let Some(hex) = str.strip_prefix("-0x").or(str.strip_prefix("-0X")) {
-            i32::from_str_radix(hex, 16)
-                .map(|v| -v)
-                .map_err(|err| err.to_string())
-        } else {
-            str.parse::<i32>().map_err(|err| err.to_string())
-        }
-    }
-
-    pub fn parse_float(str: &str) -> Result<f64, String> {
-        str.parse::<f64>().map_err(|err| err.to_string())
-    }
-
-    pub fn from_float(str: &str) -> Result<Self, String> {
-        Self::parse_float(str).map(Self::Float)
-    }
-
-    pub fn from_integer(str: &str) -> Result<Self, String> {
-        Self::parse_integer(str).map(Self::Integer)
-    }
-
     pub fn to_integer(&self) -> Option<i32> {
         match &self {
             Self::Null => None,
@@ -185,7 +105,11 @@ impl Constant {
         }
     }
 
-    pub fn to_chance(&self) -> Option<f64> {
+    pub fn to_fraction(&self) -> Option<Fraction> {
+        self.to_float().and_then(Fraction::from_f64)
+    }
+
+    pub(crate) fn to_chance(&self) -> Option<f64> {
         match &self {
             Self::Null => None,
             Self::Rest => None,
@@ -203,19 +127,20 @@ impl Constant {
         }
     }
 
-    pub fn to_fraction(&self) -> Option<Fraction> {
-        self.to_float().and_then(Fraction::from_f64)
+    pub(crate) fn to_target(&self, string: &Rc<str>, kind: Option<&TargetKind>) -> Option<Target> {
+        kind.and_then(|kind| self.to_target_with_kind(kind))
+            .or(self.to_target_without_kind(string))
     }
 
     fn to_target_without_kind(&self, string: &Rc<str>) -> Option<Target> {
         match self {
             Self::Null => None,
             Self::Target(t) => Some(t.clone()),
-            Self::Integer(i) => Some(Target::from_index(*i)),
-            Self::Name(name) => Some(Target::from_name(Rc::clone(name))),
+            Self::Integer(i) => Some(Target::Index(*i)),
+            Self::Name(name) => Some(Target::Named(Rc::clone(name))),
             Self::Float(_) | Self::Pitch(_) | Self::Chord(_, _) => {
                 // pass unexpected values as raw string and let clients deal with conversions or errors
-                Some(Target::from_name(Rc::clone(string)))
+                Some(Target::Named(Rc::clone(string)))
             }
             Self::Rest | Self::Hold => None,
         }
@@ -228,15 +153,11 @@ impl Constant {
             // // TODO allow string values for target outputs as per #94
             // Self::Name(_name) => None,
             _ => match kind {
-                TargetKind::Index => self.to_integer().map(Target::from_index),
+                TargetKind::Index => self.to_integer().map(Target::Index),
                 TargetKind::Named(name) => self
                     .to_float()
                     .map(|f| Target::NamedFloat(Rc::clone(name), f)),
             },
         }
-    }
-    pub fn to_target(&self, string: &Rc<str>, kind: Option<&TargetKind>) -> Option<Target> {
-        kind.and_then(|kind| self.to_target_with_kind(kind))
-            .or(self.to_target_without_kind(string))
     }
 }

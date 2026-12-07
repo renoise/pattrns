@@ -17,7 +17,7 @@ use crate::tidal::{
 pub struct Parse {}
 
 impl Parse {
-    pub fn from_rule(rule: Rule, input: &'_ str) -> Result<Pair<'_, Rule>, String> {
+    pub(crate) fn from_rule(rule: Rule, input: &'_ str) -> Result<Pair<'_, Rule>, String> {
         match Self::parse(rule, input) {
             Ok(mut tree) => {
                 if let Some(step_pair) = tree.next() {
@@ -37,7 +37,7 @@ impl Parse {
 
     /// the errors here should be unreachable unless there is a bug in the pest grammar
     /// recursively parse a pair as a Step
-    pub fn step(pair: Pair<Rule>) -> Result<Step, String> {
+    pub(crate) fn step(pair: Pair<Rule>) -> Result<Step, String> {
         match pair.as_rule() {
             Rule::variable => Self::variable(pair),
             Rule::single => Ok(Self::single(pair)?),
@@ -84,6 +84,19 @@ impl Parse {
             .ok_or_else(|| format!("error in grammar, unexpected rule for variable\n{pair:?}"))?
     }
 
+    fn note(note: char) -> Option<u8> {
+        match note {
+            'c' => Some(0),
+            'd' => Some(2),
+            'e' => Some(4),
+            'f' => Some(5),
+            'g' => Some(7),
+            'a' => Some(9),
+            'b' => Some(11),
+            _ => None,
+        }
+    }
+
     fn pitch(pair: Pair<Rule>) -> Pitch {
         let mut pitch = Pitch { note: 0, octave: 4 };
         let mut mark: i8 = 0;
@@ -91,7 +104,7 @@ impl Parse {
             match p.as_rule() {
                 Rule::note => {
                     if let Some(c) = String::from(p.as_str()).to_ascii_lowercase().chars().next() {
-                        pitch.note = Pitch::as_note_value(c).unwrap_or(pitch.note)
+                        pitch.note = Self::note(c).unwrap_or(pitch.note)
                     }
                 }
                 Rule::octave => pitch.octave = p.as_str().parse::<u8>().unwrap_or(pitch.octave),
@@ -121,95 +134,100 @@ impl Parse {
         pitch
     }
 
+    fn integer(str: &str) -> Result<i32, String> {
+        if let Some(hex) = str.strip_prefix("0x").or(str.strip_prefix("0X")) {
+            i32::from_str_radix(hex, 16).map_err(|err| err.to_string())
+        } else if let Some(hex) = str.strip_prefix("-0x").or(str.strip_prefix("-0X")) {
+            i32::from_str_radix(hex, 16)
+                .map(|v| -v)
+                .map_err(|err| err.to_string())
+        } else {
+            str.parse::<i32>().map_err(|err| err.to_string())
+        }
+    }
+
+    fn float(str: &str) -> Result<f64, String> {
+        str.parse::<f64>().map_err(|err| err.to_string())
+    }
+
+    fn target(pair: Pair<Rule>) -> Result<Step, String> {
+        let name = pair
+            .as_str()
+            .get(0..1)
+            .ok_or_else(|| format!("error in grammar, missing target key in pair\n{:?}", pair))?;
+        let value =
+            pair.clone().into_inner().next().ok_or_else(|| {
+                format!("error in grammar, missing target value in pair\n{:?}", pair)
+            })?;
+
+        let target = match (name, value.as_rule()) {
+            ("#", Rule::integer) => Target::Index(Self::integer(value.as_str())?),
+            ("#", Rule::variable) => return Self::variable_target(pair, name, TargetKind::Index),
+            ("#", _) => {
+                return Err("error in grammar, unexpected rule for target index".to_string());
+            }
+            (_, Rule::float) => Target::NamedFloat(Rc::from(name), Self::float(value.as_str())?),
+            (_, Rule::variable) => {
+                return Self::variable_target(pair, name, TargetKind::Named(Rc::from(name)));
+            }
+            (_, _) => {
+                return Err(format!(
+                    "error in grammar, unexpected rule for target float\n{:?}",
+                    pair.as_rule()
+                ));
+            }
+        };
+        Ok(Step::Single(Single {
+            value: Constant::Target(target),
+            string: Rc::from(name),
+        }))
+    }
+
     /// parse a pair inside a single as a value
     fn single(pair: Pair<Rule>) -> Result<Step, String> {
         let pair = pair
             .clone()
             .into_inner()
             .next()
-            .ok_or_else(|| format!("empty single {}", pair))?;
+            .ok_or_else(|| format!("error in grammar, empty single {}", pair))?;
 
         let string = Rc::from(pair.as_str());
 
-        let constant =
-            match pair.as_rule() {
-                Rule::target => {
-                    let name = pair.as_str().get(0..1).ok_or_else(|| {
-                        format!("error in grammar, missing target key in pair\n{:?}", pair)
-                    })?;
-                    let value = pair.clone().into_inner().next().ok_or_else(|| {
-                        format!("error in grammar, missing target value in pair\n{:?}", pair)
-                    })?;
-
-                    match name.as_bytes() {
-                        b"#" => match value.as_rule() {
-                            Rule::integer => Constant::Target(Target::Index(
-                                Constant::parse_integer(value.as_str())?,
-                            )),
-                            Rule::variable => {
-                                return Self::variable_target(pair, name, TargetKind::Index);
-                            }
-                            _ => {
-                                return Err("error in grammar, unexpected rule for target index"
-                                    .to_string());
-                            }
-                        },
-                        _ => match value.as_rule() {
-                            Rule::float => Constant::Target(Target::NamedFloat(
-                                Rc::from(name),
-                                Constant::parse_float(value.as_str())?,
-                            )),
-                            Rule::variable => {
-                                return Self::variable_target(
-                                    pair,
-                                    name,
-                                    TargetKind::Named(Rc::from(name)),
-                                );
-                            }
-                            _ => {
-                                return Err("error in grammar, unexpected rule for target float"
-                                    .to_string());
-                            }
-                        },
+        let constant = match pair.as_rule() {
+            Rule::integer => Self::integer(pair.as_str()).map(Constant::Integer)?,
+            Rule::float => Self::float(pair.as_str()).map(Constant::Float)?,
+            Rule::number => pair
+                .into_inner()
+                .next()
+                .map(|n| match n.as_rule() {
+                    Rule::integer => Self::integer(n.as_str()).map(Constant::Integer),
+                    Rule::float => Self::float(n.as_str()).map(Constant::Float),
+                    _ => Err(format!("unrecognized number\n{:?}", n)),
+                })
+                .unwrap_or(Err("error in grammar, empty number".to_string()))?,
+            Rule::hold => Constant::Hold,
+            Rule::rest => Constant::Rest,
+            Rule::name => Constant::Name(Rc::from(pair.as_str())),
+            Rule::pitch => Constant::Pitch(Self::pitch(pair)),
+            Rule::chord => {
+                let mut pitch = Pitch { note: 0, octave: 4 };
+                let mut mode = "";
+                for p in pair.into_inner() {
+                    match p.as_rule() {
+                        Rule::pitch => {
+                            pitch = Self::pitch(p);
+                        }
+                        Rule::mode => {
+                            mode = p.as_str();
+                        }
+                        _ => (),
                     }
                 }
-                _ => match pair.as_rule() {
-                    Rule::integer => Constant::from_integer(pair.as_str())?,
-                    Rule::float => Constant::from_float(pair.as_str())?,
-                    Rule::number => {
-                        if let Some(n) = pair.into_inner().next() {
-                            match n.as_rule() {
-                                Rule::integer => Constant::from_integer(n.as_str())?,
-                                Rule::float => Constant::from_float(n.as_str())?,
-                                _ => return Err(format!("unrecognized number\n{:?}", n)),
-                            }
-                        } else {
-                            return Err("empty single".to_string());
-                        }
-                    }
-                    Rule::hold => Constant::Hold,
-                    Rule::rest => Constant::Rest,
-                    Rule::pitch => Constant::Pitch(Self::pitch(pair)),
-                    Rule::chord => {
-                        let mut pitch = Pitch { note: 0, octave: 4 };
-                        let mut mode = "";
-                        for p in pair.into_inner() {
-                            match p.as_rule() {
-                                Rule::pitch => {
-                                    pitch = Self::pitch(p);
-                                }
-                                Rule::mode => {
-                                    mode = p.as_str();
-                                }
-                                _ => (),
-                            }
-                        }
-                        Constant::Chord(pitch, Rc::from(mode))
-                    }
-                    Rule::name => Constant::Name(Rc::from(pair.as_str())),
-                    _ => return Err(format!("unrecognized target value\n{:?}", pair)),
-                },
-            };
+                Constant::Chord(pitch, Rc::from(mode))
+            }
+            Rule::target => return Self::target(pair),
+            _ => return Err(format!("unrecognized single value\n{:?}", pair)),
+        };
 
         Ok(Step::Single(Single {
             value: constant,
@@ -564,17 +582,6 @@ impl Parse {
     }
 
     #[cfg(test)]
-    pub fn constant_from(input: &str) -> Result<Constant, String> {
-        Parse::from_rule(Rule::constant_literal, input).and_then(|root| {
-            let string = root.as_str();
-            match Parse::single(root)? {
-                Step::Single(single) => Ok(single.value),
-                _ => Err(format!("single constant expected, found {}", string)),
-            }
-        })
-    }
-
-    #[cfg(test)]
     fn print_pairs(pair: &Pair<Rule>, level: usize) {
         println!(
             "{} {:?} {:?}",
@@ -589,10 +596,44 @@ impl Parse {
 }
 
 #[cfg(test)]
-pub fn indent_lines(level: usize) -> String {
+pub(crate) fn indent_lines(level: usize) -> String {
     let mut lines = String::new();
     for i in 0..level {
         lines += [" │", " |"][i % 2];
     }
     lines
+}
+
+#[test]
+fn constant_literals() -> Result<(), String> {
+    fn constant_from(input: &str) -> Result<Constant, String> {
+        Parse::from_rule(Rule::constant_literal, input).and_then(|root| {
+            let string = root.as_str();
+            match Parse::single(root)? {
+                Step::Single(single) => Ok(single.value),
+                _ => Err(format!("single constant expected, found {}", string)),
+            }
+        })
+    }
+    assert_eq!(
+        constant_from("c3")?,
+        Constant::Pitch(Pitch { note: 0, octave: 3 })
+    );
+    assert_eq!(
+        constant_from("v0.5")?,
+        Constant::Target(Target::NamedFloat("v".into(), 0.5))
+    );
+    assert_eq!(constant_from("1.0")?, Constant::Float(1.0));
+    assert_eq!(constant_from("3.75")?, Constant::Float(3.75));
+    assert_eq!(constant_from("8")?, Constant::Integer(8));
+    assert_eq!(constant_from("~")?, Constant::Rest);
+    assert_eq!(constant_from("_")?, Constant::Hold);
+    assert_eq!(constant_from("name")?, Constant::Name("name".into()));
+
+    assert!(constant_from("$param").is_err());
+    assert!(constant_from("[1 2 3]").is_err());
+    assert!(constant_from("<1 2 3>").is_err());
+    assert!(constant_from("{{a b c}}%2").is_err());
+    assert!(constant_from("2 _ 3").is_err());
+    Ok(())
 }
