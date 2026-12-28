@@ -22,6 +22,7 @@ pub(crate) enum Step {
     Bjorklund(Bjorklund),
     Ranged(Ranged),
     Repeat,
+    Indexed(Indexed),
 }
 
 impl Default for Step {
@@ -65,6 +66,34 @@ impl Step {
         Self::Polymeter(Polymeter {
             stack: stack.into_iter().map(Self::subdivision).collect(),
             count: count.map(Box::new),
+        })
+    }
+
+    pub(crate) fn subdivision_with_index(steps: Vec<Self>, index: Option<Self>) -> Self {
+        if let Some(index) = index {
+            Self::Indexed(Indexed {
+                steps: Box::new(Self::subdivision(steps)),
+                index: Box::new(index),
+            })
+        } else {
+            Self::subdivision(steps)
+        }
+    }
+
+    pub(crate) fn alternating_with_index(steps: Vec<Self>, index: Option<Self>) -> Self {
+        Self::alternating(if let Some(index) = index {
+            steps
+                .into_iter()
+                .map(|s| {
+                    Step::SpeedExpression(SpeedExpression {
+                        op: SpeedOp::Fast(),
+                        step: Box::new(s),
+                        mult: Box::new(index.clone()),
+                    })
+                })
+                .collect()
+        } else {
+            steps
         })
     }
 
@@ -116,6 +145,7 @@ impl Step {
             }
             Step::Ranged(r) => vec![&r.start, &r.end],
             Step::Repeat => vec![],
+            Step::Indexed(i) => vec![&i.steps, &i.index],
         }
     }
 
@@ -141,6 +171,7 @@ impl Step {
             Step::Bjorklund(_b) => format!("Bjorklund {}", ""),
             Step::Ranged(_) => "Ranged".to_string(),
             Step::Repeat => "Repeat".to_string(),
+            Step::Indexed(sd) => format!("Indexed [{:?}]", sd.index.as_ref()),
         };
         println!("{} {}", indent_lines(level), name);
         for step in step.inner_steps() {
@@ -195,6 +226,10 @@ impl Step {
                 r.end.get_vars(vars);
             }
             Step::Repeat => (),
+            Step::Indexed(i) => {
+                i.steps.get_vars(vars);
+                i.index.get_vars(vars);
+            }
         }
     }
 }
@@ -299,4 +334,10 @@ pub(crate) struct Bjorklund {
 pub(crate) struct Ranged {
     pub(crate) start: Box<Step>,
     pub(crate) end: Box<Step>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Indexed {
+    pub steps: Box<Step>,
+    pub index: Box<Step>,
 }
