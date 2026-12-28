@@ -1,5 +1,5 @@
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
-use rand::{Rng, SeedableRng, rng};
+use rand::{rng, Rng, SeedableRng};
 use rand_xoshiro::Xoshiro256PlusPlus;
 use std::fmt::Debug;
 use std::{collections::HashMap, rc::Rc};
@@ -616,6 +616,27 @@ impl Events {
         }
     }
 
+    fn mutate_singles<F>(&mut self, fun: &mut F) -> Result<(), String>
+    where
+        F: FnMut(Event, &mut Events) -> Result<(), String>,
+    {
+        match self {
+            Events::Single(s) => fun(s.clone(), self),
+            Events::Multi(m) => {
+                for e in &mut m.events {
+                    e.mutate_singles(fun)?;
+                }
+                Ok(())
+            }
+            Events::Poly(p) => {
+                for e in &mut p.channels {
+                    e.mutate_singles(fun)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// recursively transform the spans of events from 0..1 to a given span
     fn transform_spans(&mut self, span: &Span) {
         let unit = span.length();
@@ -1218,6 +1239,31 @@ impl Events {
                 Self::output(&steps, state, cycle, limit, overlap, vars)?
             }
             Step::Repeat => Self::empty(),
+            Step::Indexed(s) => {
+                let mut indices =
+                    Self::output(s.index.as_ref(), state, cycle, limit, overlap, vars)?;
+                let length = Self::sub_length(&s.steps, state, cycle, limit, overlap, vars)?;
+                indices.mutate_singles(&mut |event: Event, events: &mut Events| {
+                    *events = if let Some(i) = event.value.to_index(length.to_integer() as usize) {
+                        let mut out = Self::output_with_speed(
+                            &s.steps,
+                            &SpeedOp::Fit(length),
+                            &Step::constant(Constant::Integer(1), None),
+                            state,
+                            i as u32,
+                            limit,
+                            overlap,
+                            vars,
+                        )?;
+                        *out.span_mut() = *events.span_mut();
+                        out
+                    } else {
+                        Events::empty()
+                    };
+                    Ok(())
+                })?;
+                indices
+            }
         };
         Ok(events)
     }
@@ -1225,10 +1271,8 @@ impl Events {
 
 #[test]
 fn span() -> Result<(), String> {
-    assert!(
-        Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
-            .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1)))
-    );
+    assert!(Span::new(Fraction::new(0, 1), Fraction::new(1, 1))
+        .includes(&Span::new(Fraction::new(1, 2), Fraction::new(2, 1))));
 
     {
         let mut inner = Span::new(Fraction::new(0, 1), Fraction::new(1, 2));

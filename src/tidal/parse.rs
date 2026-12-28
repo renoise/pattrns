@@ -42,8 +42,8 @@ impl Parse {
             Rule::variable => Self::variable(pair),
             Rule::single => Ok(Self::single(pair)?),
             Rule::repeat => Ok(Step::Repeat),
-            Rule::subdivision | Rule::mini => Self::group(pair, Step::subdivision),
-            Rule::alternating => Self::group(pair, Step::alternating),
+            Rule::subdivision | Rule::mini => Self::group(pair, Step::subdivision_with_index),
+            Rule::alternating => Self::group(pair, Step::alternating_with_index),
             Rule::polymeter => Self::polymeter(pair),
             Rule::range => Self::range(pair),
             Rule::expression => Self::expression(pair),
@@ -307,8 +307,14 @@ impl Parse {
         Ok(stacks)
     }
 
-    fn group(pair: Pair<Rule>, fun: fn(Vec<Step>) -> Step) -> Result<Step, String> {
-        let stacks = Self::stacks(pair.into_inner().collect())?;
+    fn group(pair: Pair<Rule>, fun: fn(Vec<Step>, Option<Step>) -> Step) -> Result<Step, String> {
+        let (stacked_pairs, count_pairs): (Vec<Pair<Rule>>, Vec<Pair<Rule>>) = pair
+            .into_inner()
+            .partition(|p| p.as_rule() != Rule::index_tail);
+
+        let stacks = Self::stacks(stacked_pairs)?;
+
+        let index = Self::index_tail(count_pairs)?;
 
         match stacks.len() {
             0 => Ok(Step::rest()),
@@ -317,13 +323,30 @@ impl Parse {
                 if steps.is_empty() {
                     Ok(Step::rest())
                 } else {
-                    Ok(fun(steps.to_owned()))
+                    Ok(fun(steps.to_owned(), index))
                 }
             }
             _ => Ok(Step::Stack(Stack {
-                stack: stacks.into_iter().map(fun).collect(),
+                stack: stacks
+                    .into_iter()
+                    .map(|steps| fun(steps, index.clone()))
+                    .collect(),
             })),
         }
+    }
+
+    fn index_tail(pairs: Vec<Pair<Rule>>) -> Result<Option<Step>, String> {
+        pairs
+            .first()
+            .cloned()
+            .map(|first| {
+                first
+                    .into_inner()
+                    .next()
+                    .map(|index| Self::step(index).map(Some))
+                    .unwrap_or(Err("error in grammar, missing index tail".to_string()))
+            })
+            .unwrap_or(Ok(None))
     }
 
     fn polymeter_tail(pair: Pair<Rule>) -> Result<Step, String> {
@@ -340,7 +363,7 @@ impl Parse {
     fn polymeter(pair: Pair<Rule>) -> Result<Step, String> {
         let (stacked_pairs, count_pairs): (Vec<Pair<Rule>>, Vec<Pair<Rule>>) = pair
             .into_inner()
-            .partition(|p| p.as_rule() != Rule::polymeter_tail);
+            .partition(|p| p.as_rule() != Rule::index_tail);
 
         let count: Option<Step> = if let Some(pair) = count_pairs.first() {
             Some(Self::polymeter_tail(pair.to_owned())?)

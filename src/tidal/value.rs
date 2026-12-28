@@ -132,6 +132,17 @@ impl Constant {
             .or(self.to_target_without_kind(string))
     }
 
+    pub(crate) fn to_index(&self, len: usize) -> Option<usize> {
+        match *self {
+            Self::Float(float) | Self::Target(Target::NamedFloat(_, float)) => {
+                Some((float.rem_euclid(1.0) * len as f64).floor() as usize)
+            }
+            _ => self
+                .to_integer()
+                .map(|int| (if int > 0 { int - 1 } else { 0 } as usize).rem_euclid(len)),
+        }
+    }
+
     fn to_target_without_kind(&self, string: &Rc<str>) -> Option<Target> {
         match self {
             Self::Null => None,
