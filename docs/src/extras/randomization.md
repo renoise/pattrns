@@ -2,7 +2,7 @@
 
 Controlled randomness can be a lot of fun when creating music algorithmically, so pattrns supports a number of randomisation techniques to deal with *pseudo* randomness. 
 
-### Random Number Generation
+## Random Number Generation
 
 You can use the standard Lua [`math.random()`](https://www.lua.org/pil/18.html) to create pseudo-random numbers in pattrns, and can use [`math.randomseed()`](https://www.lua.org/pil/18.html) to seed them. 
 
@@ -24,7 +24,7 @@ return pattern {
 }
 ```
 
-### Random Number Seeding
+## Random Number Seeding
 
 You can use `math.randomseed()` to seed the global random number generator.
 
@@ -43,13 +43,13 @@ return pattern {
 }
 ```
 
-### Local Random Number Generators
+## Local Random Number Generators
 
 When seeding the RNG, each time a pattern is (re)started, an existing pattern instance will continue to run. The global state of a pattern script is not recreated each time the pattern is played again. 
 
 See [generators](./generators.md) for details of how pattrns handles global and local states in general.
 
-To create multiple separate local random states, use the non standard [`math.randomstate(seed)`](../API/modules/math.md#randomstate) function to create local, possibly seeded random number generators. 
+To create multiple separate local random states, use the non standard [`math.randomstate(seed)`](../API/modules/math.md#math.randomstate) function to create local, possibly seeded random number generators. 
 
 ```lua
 local cmin = scale("c", "minor")

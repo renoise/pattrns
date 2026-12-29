@@ -1,4 +1,4 @@
-name: Build & Deploy Docs
+name: Docs
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   # Build API docs and the mdbook
-  docs:
+  build-validate:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -41,7 +41,7 @@ jobs:
       - name: Validate links
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --no-progress --offline --root-dir "$GITHUB_WORKSPACE/docs/out" docs/out
+          args: --no-progress --offline --include-fragments --root-dir "$GITHUB_WORKSPACE/docs/out" docs/out
           fail: true
 
       - name: Upload
@@ -52,7 +52,7 @@ jobs:
 
   # Deploy artifact built by the docs job
   deploy:
-    needs: docs
+    needs: build-validate
     if: github.ref_name == 'master'
 
     # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
