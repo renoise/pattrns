@@ -1,4 +1,4 @@
-name: Build & Deploy Docs
+name: Docs
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   # Build API docs and the mdbook
-  docs:
+  build-validate:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -52,7 +52,7 @@ jobs:
 
   # Deploy artifact built by the docs job
   deploy:
-    needs: docs
+    needs: build-validate
     if: github.ref_name == 'master'
 
     # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
